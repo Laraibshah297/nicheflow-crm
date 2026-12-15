@@ -1,0 +1,136 @@
+# CLAUDE.md — NicheFlow CRM
+
+Agent context and coding rules for this repository. Read this before changing anything.
+Deep-dive docs live in `/docs` (PRD, architecture, schema, blueprints, API, deployment).
+
+## 1. What this is
+
+NicheFlow CRM is a **multi-tenant, config-driven CRM SaaS**. During onboarding a workspace picks a
+**niche** (Dental, Medical, Garage, Software House, Fintech, Accounting, E-commerce, Real Estate,
+Law, or Custom). A **Niche Blueprint** (a typed TypeScript config in `src/config/niches/`) is then
+*materialised into the database* for that tenant: terminology dictionary, pipelines + stages,
+custom field definitions, KPI definitions, and default automations. After seeding, the tenant owns
+its copy and can edit it freely — the blueprint is a template, never a live reference.
+
+The UI is generic. Everything niche-specific is resolved at runtime from the tenant's config:
+`Entity` → "Patient" / "Vehicle" / "Merchant", `Deal` → "Treatment Plan" / "Job Card", etc.
+
+## 2. Tech stack
+
+| Concern            | Choice                                                          |
+| ------------------ | --------------------------------------------------------------- |
+| Framework          | Next.js 15 App Router, React 19, TypeScript `strict`            |
+| Styling / UI       | Tailwind CSS v4, shadcn/ui (new-york), Lucide, Recharts         |
+| DB / ORM           | PostgreSQL 16 + Prisma 6                                        |
+| Auth               | Auth.js (NextAuth v5) — Credentials + Google, JWT sessions      |
+| Validation / forms | Zod + React Hook Form; dynamic schemas built from field defs    |
+| Client data        | Server Actions by default; TanStack Query for Kanban optimism   |
+| Tests              | Vitest (unit/service), Playwright (e2e)                         |
+
+Design tokens: dark-first, obsidian surface `#0A0A0B`, acid-lime primary `#A3E635`, full light
+mode. Fonts: **Space Grotesk** (display/headings), **Inter** (body/UI).
+
+## 3. Commands
+
+```bash
+npm run dev              # Next dev server (http://localhost:3000)
+npm run build            # Production build (also type-checks)
+npm run typecheck        # tsc --noEmit
+npm run lint             # next lint
+npm run test             # vitest run
+npm run db:up            # docker compose up -d postgres
+npm run db:migrate       # prisma migrate dev
+npm run db:seed          # tsx prisma/seed.ts — one demo workspace per niche
+npm run db:reset         # prisma migrate reset --force (drops + migrates + seeds)
+npm run db:studio        # prisma studio
+```
+
+## 4. Folder structure & layering rules
+
+```text
+src/
+├── app/                 # Routes only: (auth), onboarding, (dashboard)/[workspace]/..., api/
+├── components/ui/       # shadcn primitives — no business logic, no data fetching
+├── components/crm/      # Kanban, EntityDrawer, DynamicFieldRenderer, ActivityTimeline
+├── components/dashboard/# KPI cards, charts — receive computed data via props
+├── config/niches/       # One file per niche blueprint + registry (index.ts)
+├── server/actions/      # "use server" entrypoints: parse input (Zod) → authorise → call service
+├── server/services/     # Business logic. Pure TS, takes a TenantContext, no Next.js imports
+├── server/repositories/ # The ONLY layer that imports Prisma. Every query scoped by tenantId
+├── lib/                 # prisma client, rbac, dynamic zod builder, formatters, utils
+└── types/               # Shared types (blueprint, custom fields, entities)
+```
+
+**Dependency direction is one-way:** `app/components → actions → services → repositories → prisma`.
+
+- UI components and pages **never** import `@/lib/prisma` or anything in `server/repositories`.
+- Services never import from `next/*` (keeps them unit-testable and reusable from jobs/webhooks).
+- Server Actions are thin: `parse → requireRole → service → revalidatePath → return Result`.
+- Blueprint files in `config/niches` are pure data — they import only types and `./_helpers`
+  (`defineBlueprint`, `stages`, `terms`). Icons are lucide-react names (a test checks they exist).
+
+## 5. Multi-tenancy security invariants (NON-NEGOTIABLE)
+
+1. **Every tenant-owned table has a `tenantId` column** and a composite index starting with it.
+2. **Every repository method takes `tenantId` as its first argument** and includes it in the
+   `where` clause — including `update`/`delete` (use `updateMany`/`deleteMany` with
+   `{ id, tenantId }` or a prior scoped `findFirst`). Never `findUnique({ where: { id } })` on a
+   tenant-owned model.
+3. `tenantId` is **never** read from client input. It comes from `requireTenant()` which resolves
+   the active workspace from the session + URL slug and verifies membership.
+4. Foreign keys across tenant tables (e.g. `Deal.entityId`) must be validated to belong to the
+   same tenant before writes.
+5. RBAC check happens in the action layer via `requireRole(ctx, "MANAGER")` using
+   `ROLE_RANK` from `src/lib/rbac.ts`. Roles: `OWNER > ADMIN > MANAGER > STAFF`.
+6. Webhook payloads and exports are built from tenant-scoped repository calls only.
+7. Soft-deleted rows (`deletedAt != null`) are excluded by default in repositories.
+8. Any new model: add `tenantId`, index, repository, and a line to `docs/03-DATABASE-SCHEMA.md`.
+
+## 6. Niche Blueprint rules
+
+- Blueprint type is `NicheBlueprint` in `src/types/blueprint.ts`. Adding a niche = add a file in
+  `src/config/niches/`, register it in `index.ts`, add a section in `docs/04-NICHE-BLUEPRINTS.md`.
+- Custom field `key`s are `snake_case`, stable forever (they are JSONB keys in `customData`).
+  Never rename a key in a blueprint; add a new one and migrate.
+- Field types: `text | textarea | number | currency | date | datetime | boolean | select |
+  multiselect | email | phone | url`. `select`/`multiselect` require `options`.
+- Terminology keys are fixed (`entity`, `deal`, `booking`, ...) each with `singular` and `plural`.
+- Pipeline stage `key`s are stable; exactly one `isWon` and one `isLost` stage per pipeline
+  (except intake/compliance pipelines that may omit them — see docs).
+
+## 7. Naming conventions
+
+- Files: `kebab-case.ts(x)`; React components `PascalCase`; hooks `useCamelCase`.
+- Prisma models `PascalCase` singular; DB tables mapped to `snake_case` plural via `@@map`.
+- Services: `XxxService` object of functions (`PipelineService.moveDeal`).
+- Repositories: `xxxRepository` (`dealRepository.findMany(tenantId, filters)`).
+- Server actions: verb-first, suffixed `Action` (`moveDealStageAction`).
+- Webhook event names: `resource.past_tense_verb` (`lead.created`, `stage.changed`).
+- Money is stored as `Decimal(14,2)` + ISO-4217 `currency` on the tenant; never floats.
+
+## 8. Coding rules
+
+- TypeScript strict; no `any` (use `unknown` + Zod). No non-null `!` on user data.
+- Return `ActionResult<T> = { ok: true; data: T } | { ok: false; error: string; fieldErrors? }`
+  from server actions — do not throw across the network boundary.
+- All dates stored UTC; formatted in the tenant's `timezone` at render.
+- Write an `AuditLog` row for create/update/delete/stage-change on core records (service layer).
+- Emit domain events through `WebhookService.emit(tenantId, event, payload)` — never call
+  `fetch` to a customer URL inline in a request.
+- Keep components server-first; add `"use client"` only where interactivity requires it.
+
+## 9. Implementation status
+
+- **Phase 1 (done):** Next.js 15 + Tailwind v4 + shadcn primitives, Prisma schema + `init`
+  migration, 10 blueprints + validator, `BlueprintService.provision`, `TenantService.createWorkspace`,
+  seed, Vitest (blueprints, custom fields, RBAC/terminology, DB provisioning).
+- **Next:** Phase 2 auth + onboarding wizard → Phase 3 workspace shell/`useNiche` → Phase 4 Kanban +
+  drawer → Phase 5 dashboard KPIs (`AnalyticsService` over the KPI DSL) → Phase 6 settings + webhooks.
+
+Config notes: Prisma reads `prisma.config.ts` (loads `.env` via dotenv; seed command lives there).
+`tests/*.db.test.ts` need `DATABASE_URL` and are skipped without it.
+
+## 10. Definition of done for a change
+
+`npm run typecheck && npm run lint && npm run test` pass; migrations committed; seed still runs;
+relevant `/docs` page updated.

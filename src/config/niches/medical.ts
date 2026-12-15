@@ -1,0 +1,108 @@
+import { defineBlueprint, stages, terms } from "./_helpers";
+
+export const medical = defineBlueprint({
+  key: "medical",
+  version: 1,
+  name: "Doctors & Medical Clinic",
+  tagline: "Patients · Consultations · Follow-ups",
+  description: "Track consultations, lab reports, prescriptions and follow-ups for every patient.",
+  icon: "Stethoscope",
+  defaultCurrency: "PKR",
+  terminology: terms({
+    entity: { singular: "Patient", plural: "Patients" },
+    deal: { singular: "Consultation", plural: "Consultations" },
+    booking: { singular: "Appointment", plural: "Appointments" },
+    resource: { singular: "Room", plural: "Rooms" },
+    quote: { singular: "Estimate", plural: "Estimates" },
+    pipeline: { singular: "Care Pipeline", plural: "Care Pipelines" },
+  }),
+  pipelines: [
+    {
+      key: "care",
+      name: "Care Pipeline",
+      isDefault: true,
+      stages: stages([
+        ["new_patient", "New Patient", 10],
+        ["consultation_scheduled", "Consultation Scheduled", 25],
+        ["consulted", "Consulted", 50],
+        ["tests_ordered", "Tests Ordered", 60],
+        ["results_reviewed", "Results Reviewed", 75],
+        ["follow_up_scheduled", "Follow-up Scheduled", 85],
+        ["episode_closed", "Episode Closed", 100, "won"],
+        ["lost_to_follow_up", "Lost to Follow-up", 0, "lost"],
+      ]),
+    },
+  ],
+  fields: [
+    { target: "ENTITY", key: "date_of_birth", label: "Date of Birth", type: "date", section: "Personal" },
+    { target: "ENTITY", key: "gender", label: "Gender", type: "select", section: "Personal", options: ["Female", "Male", "Other"] },
+    { target: "ENTITY", key: "blood_group", label: "Blood Group", type: "select", section: "Clinical", options: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] },
+    { target: "ENTITY", key: "allergies", label: "Allergies", type: "multiselect", section: "Clinical", showOnCard: true, options: ["None known", "Penicillin", "Sulfa", "NSAIDs", "Latex", "Food"] },
+    { target: "ENTITY", key: "chronic_conditions", label: "Chronic Conditions", type: "multiselect", section: "Clinical", filterable: true, options: ["Diabetes", "Hypertension", "Asthma", "Thyroid", "Cardiac", "CKD"] },
+    { target: "ENTITY", key: "emergency_contact", label: "Emergency Contact", type: "phone", section: "Personal" },
+    { target: "ENTITY", key: "insurance_panel", label: "Insurance / Panel", type: "select", filterable: true, options: ["Self-pay", "Corporate panel", "Insurance"] },
+    { target: "DEAL", key: "specialty", label: "Specialty", type: "select", required: true, showOnCard: true, filterable: true, options: ["General Practice", "Pediatrics", "Cardiology", "Dermatology", "Gynecology", "ENT", "Orthopedics", "Endocrinology"] },
+    { target: "DEAL", key: "chief_complaint", label: "Chief Complaint", type: "textarea" },
+    { target: "DEAL", key: "consulting_doctor", label: "Consulting Doctor", type: "text", showOnCard: true, filterable: true },
+    { target: "DEAL", key: "lab_tests_ordered", label: "Lab Tests Ordered", type: "multiselect", options: ["CBC", "LFT", "RFT", "HbA1c", "Lipid Profile", "Thyroid Panel", "X-Ray", "Ultrasound", "ECG"] },
+    { target: "DEAL", key: "lab_report_status", label: "Lab Report Status", type: "select", showOnCard: true, filterable: true, options: ["Not ordered", "Pending", "Received", "Reviewed"] },
+    { target: "DEAL", key: "prescription_issued", label: "Prescription Issued", type: "boolean" },
+    { target: "DEAL", key: "follow_up_date", label: "Follow-up Date", type: "date", showOnCard: true, filterable: true },
+    { target: "BOOKING", key: "visit_type", label: "Visit Type", type: "select", options: ["New", "Follow-up", "Teleconsult", "Procedure"] },
+  ],
+  kpis: [
+    { key: "consultations_next_7d", label: "Consultations (next 7 days)", format: "number", icon: "CalendarClock", metric: { kind: "count", source: "booking", where: { period: "next_7d", bookingStatus: ["SCHEDULED", "CONFIRMED"] } } },
+    { key: "patients_total", label: "Patients", format: "number", icon: "Users", metric: { kind: "count", source: "entity" } },
+    { key: "pending_lab_reports", label: "Pending Lab Reports", format: "number", icon: "FlaskConical", metric: { kind: "count", source: "deal", where: { status: "open", custom: [{ key: "lab_report_status", op: "eq", value: "Pending" }] } } },
+    { key: "follow_ups_overdue", label: "Follow-ups Overdue", format: "number", icon: "AlarmClock", metric: { kind: "count", source: "deal", where: { status: "open", custom: [{ key: "follow_up_date", op: "overdue" }] } } },
+    { key: "revenue_mtd", label: "Consultation Revenue (MTD)", format: "currency", icon: "Banknote", metric: { kind: "sum", source: "deal", field: "value", where: { status: "won", period: "mtd", periodField: "closedAt" } } },
+    {
+      key: "follow_up_completion",
+      label: "Follow-up Completion Rate",
+      format: "percent",
+      icon: "BadgeCheck",
+      metric: {
+        kind: "ratio",
+        numerator: { kind: "count", source: "deal", where: { status: "won", period: "90d", periodField: "closedAt" } },
+        denominator: { kind: "count", source: "deal", where: { stageKeys: ["episode_closed", "lost_to_follow_up"], period: "90d", periodField: "closedAt" } },
+      },
+    },
+  ],
+  automations: [
+    { key: "follow_up_due_webhook", name: "Follow-up due in 2 days → webhook", trigger: { type: "date_field_due", target: "DEAL", fieldKey: "follow_up_date", offsetDays: -2 }, action: { type: "emit_webhook", event: "follow_up.due" } },
+    { key: "tests_ordered_task", name: "Tests ordered → chase lab report", trigger: { type: "event", event: "stage.changed", pipelineKey: "care", stageKey: "tests_ordered" }, action: { type: "create_task", title: "Chase lab report", dueInDays: 3 } },
+    { key: "appointment_webhook", name: "Appointment booked → webhook", trigger: { type: "event", event: "appointment.scheduled" }, action: { type: "emit_webhook", event: "appointment.scheduled" } },
+  ],
+  bookingResources: ["Consult Room 1", "Consult Room 2", "Procedure Room", "Teleconsult"],
+  demo: {
+    entities: [
+      {
+        name: "Imran Qureshi", phone: "+923004561234",
+        customData: { date_of_birth: "1971-02-03", gender: "Male", blood_group: "B+", allergies: ["None known"], chronic_conditions: ["Diabetes", "Hypertension"], insurance_panel: "Corporate panel" },
+        deals: [{ title: "Diabetes review", value: 3500, stageKey: "tests_ordered", createdDaysAgo: 4, customData: { specialty: "Endocrinology", chief_complaint: "Raised fasting sugar", consulting_doctor: "Dr. Sameer Ali", lab_tests_ordered: ["HbA1c", "Lipid Profile", "RFT"], lab_report_status: "Pending", follow_up_date: "@+5d" } }],
+        bookings: [{ title: "Follow-up with labs", inDays: 5, hour: 10, durationMinutes: 20, resource: "Consult Room 1", customData: { visit_type: "Follow-up" } }],
+      },
+      {
+        name: "Maryam Shah", phone: "+923217654321",
+        customData: { gender: "Female", blood_group: "O+", allergies: ["Penicillin"], insurance_panel: "Self-pay" },
+        deals: [{ title: "Antenatal check", value: 4000, stageKey: "follow_up_scheduled", createdDaysAgo: 10, customData: { specialty: "Gynecology", consulting_doctor: "Dr. Hina Pervez", lab_report_status: "Reviewed", prescription_issued: true, follow_up_date: "@-2d" } }],
+      },
+      {
+        name: "Zain Abbas", phone: "+923331230987",
+        customData: { gender: "Male", blood_group: "A+", chronic_conditions: ["Asthma"], insurance_panel: "Insurance" },
+        deals: [{ title: "Wheezing episode", value: 2500, stageKey: "consulted", createdDaysAgo: 1, customData: { specialty: "General Practice", consulting_doctor: "Dr. Sameer Ali", prescription_issued: true, lab_report_status: "Not ordered" } }],
+      },
+      {
+        name: "Nadia Hussain", phone: "+923459871234",
+        customData: { gender: "Female", chronic_conditions: ["Thyroid"], insurance_panel: "Corporate panel" },
+        deals: [{ title: "Thyroid follow-up", value: 3000, stageKey: "episode_closed", createdDaysAgo: 20, customData: { specialty: "Endocrinology", consulting_doctor: "Dr. Sameer Ali", lab_tests_ordered: ["Thyroid Panel"], lab_report_status: "Reviewed" } }],
+      },
+      {
+        name: "Omar Farooq (child)", phone: "+923001112223",
+        customData: { gender: "Male", date_of_birth: "2019-08-20", insurance_panel: "Self-pay" },
+        deals: [{ title: "Fever & cough", value: 2500, stageKey: "consultation_scheduled", createdDaysAgo: 0, customData: { specialty: "Pediatrics", consulting_doctor: "Dr. Rabia Khan" } }],
+        bookings: [{ title: "Pediatric consult", inDays: 0, hour: 18, durationMinutes: 15, resource: "Consult Room 2", customData: { visit_type: "New" } }],
+      },
+    ],
+  },
+});

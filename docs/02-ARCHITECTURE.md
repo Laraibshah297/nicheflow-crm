@@ -1,0 +1,234 @@
+# 02 — System Architecture
+
+## 1. Style: modular monolith, clean layering
+
+NicheFlow ships as one Next.js deployable backed by one PostgreSQL database. Inside, code is
+organised as **modules** (tenancy, blueprint, entities, pipeline, bookings, activities,
+billing-docs, analytics, webhooks) that each follow the same four layers:
+
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│  Presentation   app/ routes, components/ (RSC + client islands)        │
+│        │  calls                                                       │
+│  Application    server/actions/*  — Zod parse, auth, RBAC, revalidate │
+│        │  calls                                                       │
+│  Domain         server/services/* — business rules, events, audit     │
+│        │  calls                                                       │
+│  Infrastructure server/repositories/* — Prisma, tenant scoping        │
+└──────────────────────────────────────────────────────────────────────┘
+         config/niches/* (pure data)  ·  lib/* (cross-cutting utils)  ·  types/*
+```
+
+Rules: dependencies point downward only; only repositories import Prisma; services receive a
+`TenantContext` and never touch `next/*`. This lets the same services run from Server Actions,
+Route Handlers (`/api/v1/*`), the seed script, and background jobs.
+
+### Why a modular monolith
+One team, one deploy, transactional provisioning across many tables, and low ops cost. Module
+boundaries (no cross-module repository imports; talk via services) keep a later extraction
+(e.g. webhook dispatcher as its own worker) straightforward.
+
+## 2. Tenancy model
+
+- **Shared database, shared schema, row-level tenancy** via `tenantId` on every tenant-owned row.
+- Workspace selected by URL: `/w/[slug]/...`. `requireTenant(slug)` resolves
+  `session.user.id + slug → Membership` (cached per request with React `cache()`), producing:
+
+```ts
+type TenantContext = {
+  tenantId: string; slug: string; userId: string;
+  role: "OWNER" | "ADMIN" | "MANAGER" | "STAFF";
+  niche: NicheKey; currency: string; timezone: string;
+};
+```
+
+- **Defence in depth:** (1) repository signature requires `tenantId`; (2) a Prisma client
+  extension in dev/test asserts that every query on a tenant model has `tenantId` in `where`/`data`
+  and throws otherwise; (3) optional Postgres RLS policies (V2) using `SET LOCAL app.tenant_id`.
+- Workspace switcher lists the user's memberships; the last used slug is stored in a cookie.
+
+## 3. The Niche Blueprint Engine
+
+The heart of the product. A **blueprint** is a typed, versioned config object:
+
+```ts
+interface NicheBlueprint {
+  key: NicheKey; version: number; name: string; description: string; icon: string;
+  terminology: Record<TermKey, { singular: string; plural: string }>;
+  pipelines: PipelineBlueprint[];        // stages w/ probability, color, won/lost flags
+  fields: FieldBlueprint[];              // target: ENTITY | DEAL | BOOKING
+  kpis: KpiBlueprint[];                  // declarative metric DSL (see §3.4)
+  automations: AutomationBlueprint[];    // default trigger → action rules
+  bookingResources: string[];            // "Chair 1", "Bay 2", "Room A"
+  demo: DemoBlueprint;                   // sample records for the demo toggle
+}
+```
+
+### 3.1 Lifecycle: template → materialised tenant config
+
+```text
+ config/niches/dental.ts ──┐
+                           ▼
+           BlueprintService.provision(tx, tenantId, blueprint, { demo })
+                           │  (single $transaction)
+   ┌──────────┬────────────┼─────────────┬──────────────┬────────────┐
+   ▼          ▼            ▼             ▼              ▼            ▼
+ Tenant   Pipeline +   CustomField    KpiDefinition  Automation   demo Entities,
+ .terms   Stage rows   Definition                                 Deals, Bookings…
+```
+
+Blueprints are **copied, not referenced**. The tenant stores `nicheKey` + `nicheVersion` for
+analytics and future "upgrade available" diffs (V2), but every runtime read comes from the
+tenant's own rows, so admins can rename, add, and remove anything.
+
+Provisioning is idempotent: it is keyed on `(tenantId, key)` unique constraints and uses
+`createMany({ skipDuplicates: true })`, so a retried onboarding never duplicates config.
+
+### 3.2 Terminology resolution
+
+`Tenant.terminology` (JSONB) holds `{ entity: { singular: "Patient", plural: "Patients" }, ... }`.
+
+- **Server:** `getTerms(ctx)` → `t("entity.plural")`.
+- **Client:** `<NicheProvider value={{ terms, niche, fields }}>` mounted in the workspace layout;
+  `useNiche()` returns `{ t, niche, fieldsFor(target) }`.
+- Helper supports interpolation and casing: `t("entity.singular", { case: "lower" })`,
+  `t("action.add", { term: "deal" })` → "Add Job Card".
+- Sidebar items are declared generically (`{ term: "entity", href: "entities", icon }`) and
+  labelled at render, so navigation, page titles, buttons, modals, and empty states adapt.
+
+### 3.3 Dynamic fields & validation (polymorphic metadata)
+
+Core columns (name, email, phone, value, stage…) are real columns. Niche fields live in
+`customData JSONB` on `Entity`, `Deal`, `Booking`, keyed by `CustomFieldDefinition.key`.
+
+```text
+CustomFieldDefinition[] ──► buildZodSchema(defs) ──► z.object({...}).strict()
+         │                         │                          │
+         │                         ├── server action validates customData on write
+         └──► <DynamicFieldRenderer defs control={form.control} />  (RHF, client)
+```
+
+`buildZodSchema` maps type → Zod (e.g. `currency` → `z.coerce.number().nonnegative().multipleOf(0.01)`,
+`select` → `z.enum(options)`, `date` → ISO date string), applies `required`, `min`, `max`,
+`pattern`, and drops unknown keys. The **same function runs on client and server**, so the UI
+and API can never disagree. Removed fields are archived (`archivedAt`) rather than deleted so
+historic `customData` stays readable.
+
+Filtering by custom fields uses JSONB operators (`customData->>'insurance_provider' = $1`)
+generated from a whitelisted field definition — never from raw client keys.
+
+### 3.4 KPI metric DSL
+
+KPIs are declarative so each niche can define dashboards without new code:
+
+```ts
+type KpiMetric =
+  | { kind: "count"; source: "entity" | "deal" | "booking" | "task" | "invoice"; where?: KpiFilter }
+  | { kind: "sum" | "avg"; source: "deal" | "invoice"; field: "value" | "weighted_value" | "total" | `custom.${string}`; where?: KpiFilter }
+  | { kind: "ratio"; numerator: KpiMetric; denominator: KpiMetric };
+```
+
+`AnalyticsService.compute(ctx, kpiDefs)` compiles each metric into a tenant-scoped Prisma
+aggregate (or a parameterised raw SQL for JSONB sums), runs them in parallel, and caches the
+result (see §5). `weighted_value` = `value × stage.probability / 100`. Formats: `number | currency | percent | days`.
+
+### 3.5 Automations
+
+A blueprint ships default automations, e.g. dental "Recall due in 14 days → emit
+`recall.due` webhook", garage "Job moved to *Ready for pickup* → emit `stage.changed`
+(n8n sends WhatsApp)". MVP action types: `emit_webhook`, `create_task`. Triggers are domain
+events (§6) plus a scheduled `date_field_due` trigger evaluated by a daily cron.
+
+## 4. Request lifecycle (Server Action example: move a Kanban card)
+
+```text
+Client (TanStack useMutation)
+  1. onMutate: optimistic move in query cache, snapshot previous
+  2. call moveDealStageAction({ slug, dealId, toStageId, position })
+Server Action
+  3. Zod parse input
+  4. ctx = await requireTenant(slug)            // auth + membership
+  5. requireRole(ctx, "STAFF")
+  6. PipelineService.moveDeal(ctx, input)
+       a. dealRepository.findById(tenantId, dealId)       // scoped
+       b. stageRepository.findById(tenantId, toStageId)   // same tenant + same pipeline
+       c. $transaction: update deal, insert Activity(STAGE_CHANGE), AuditLog
+       d. if stage.isWon → closedAt, status=WON
+       e. WebhookService.emit(tenantId, "stage.changed", payload)  // outbox row
+  7. revalidateTag(`board:${tenantId}:${pipelineId}`)
+  8. return { ok: true, data: deal }
+Client
+  9. onError: rollback to snapshot + toast · onSettled: invalidate board query
+```
+
+Middleware (`src/middleware.ts`) only does cheap work: session presence for `/w/*` and
+`/onboarding`, redirect to `/login`. Membership checks happen in `requireTenant` (needs DB).
+
+## 5. Caching strategy
+
+| Data                              | Mechanism                                        | Invalidation                         |
+| --------------------------------- | ------------------------------------------------ | ------------------------------------ |
+| Tenant config (terms, fields, stages, KPIs) | `unstable_cache` keyed `cfg:{tenantId}`, tag `cfg:{tenantId}` | `revalidateTag` on any settings write |
+| Membership lookup                 | React `cache()` (per request)                    | n/a                                  |
+| Board data                        | RSC fetch + TanStack Query (client, 30 s stale)  | tag `board:{tenantId}:{pipelineId}`  |
+| Dashboard KPIs                    | `unstable_cache` 60 s, tag `kpi:{tenantId}`      | record writes revalidate tag         |
+| Static marketing                  | full static                                      | deploy                               |
+
+Tenant config is the hottest read; it's small (< 50 KB) and changes rarely, so caching it
+removes ~4 queries from every page. Redis can back the Next data cache when running >1 instance.
+
+## 6. Domain events, webhooks & n8n integration
+
+### 6.1 Transactional outbox
+`WebhookService.emit()` does **not** call HTTP. It inserts a `WebhookDelivery` row per matching
+enabled endpoint *inside the same transaction* as the business write. A dispatcher drains the
+outbox:
+
+```text
+ business tx ──► webhook_deliveries (status=PENDING, nextAttemptAt=now)
+                          │
+     dispatcher (cron route /api/cron/webhooks every 1 min, or a worker)
+        SELECT ... FOR UPDATE SKIP LOCKED LIMIT 50
+        POST url  (timeout 10s)  headers: X-NicheFlow-Signature, -Event, -Delivery, -Timestamp
+        2xx → SUCCEEDED · else → attempt++, backoff 1m,5m,30m,2h,12h (max 6) → FAILED
+```
+
+This guarantees no event is lost if the app crashes after commit, and no event is sent for a
+rolled-back write. Delivery logs are visible in Settings → Webhooks with "Redeliver".
+
+### 6.2 Security
+HMAC-SHA256 over `${timestamp}.${rawBody}` with the endpoint's secret; receivers reject
+timestamps older than 5 minutes. Secrets are encrypted at rest (AES-256-GCM with
+`ENCRYPTION_KEY`) and shown once on creation (re-revealable by Admin+). Outbound URLs must be
+`https` in production and are checked against private IP ranges (SSRF guard).
+
+### 6.3 n8n / WhatsApp pattern
+```text
+NicheFlow ──(appointment.scheduled)──► n8n Webhook node ─► verify HMAC (Code node)
+     ▲                                     ├─► WhatsApp Cloud API: template "appt_confirm"
+     │                                     └─► Wait until startsAt-24h ─► reminder template
+     └── n8n HTTP node → NicheFlow REST /api/v1 (API key) to log Activity "WhatsApp sent"
+```
+Inbound: `/api/v1/*` with workspace API keys (`Authorization: Bearer nf_live_...`, hashed at
+rest) lets n8n create leads, log activities, and update fields.
+
+## 7. Auth
+
+Auth.js v5, JWT strategy (edge-friendly middleware), Prisma adapter for users/accounts.
+Credentials provider verifies bcrypt hash; Google provider links by verified email. The JWT
+holds `userId` only — never roles or tenant (roles change, and a user has many tenants).
+
+## 8. Observability & ops
+Structured JSON logs with `tenantId`, `userId`, `requestId`; Sentry for errors; `AuditLog`
+table for business-level history; webhook delivery table doubles as integration log.
+
+## 9. Key decisions (ADR summary)
+
+| # | Decision                                   | Alternatives                 | Reason                                         |
+|---|--------------------------------------------|------------------------------|------------------------------------------------|
+| 1 | Row-level tenancy                          | Schema/DB per tenant         | Cheap, simple migrations, thousands of tenants |
+| 2 | JSONB `customData` + definitions table     | EAV rows                     | 1 row per record, GIN-indexable, simpler reads |
+| 3 | Copy blueprint into tenant rows            | Reference + overrides        | Full admin freedom, no runtime merge logic     |
+| 4 | Transactional outbox for webhooks          | Fire-and-forget fetch        | No lost/phantom events                         |
+| 5 | Fractional `position` (float) for Kanban   | Integer reindexing           | O(1) writes per move                           |
+| 6 | Declarative KPI DSL                        | Code per niche               | New niches need zero code                      |

@@ -1,0 +1,105 @@
+import { defineBlueprint, stages, terms } from "./_helpers";
+
+export const fintech = defineBlueprint({
+  key: "fintech",
+  version: 1,
+  name: "Fintech",
+  tagline: "Merchants · Applications · KYC/KYB",
+  description: "Move merchants from application through KYC/KYB, risk and compliance to go-live.",
+  icon: "Landmark",
+  defaultCurrency: "USD",
+  terminology: terms({
+    entity: { singular: "Merchant", plural: "Merchants" },
+    deal: { singular: "Application", plural: "Applications" },
+    booking: { singular: "Call", plural: "Calls" },
+    resource: { singular: "Analyst", plural: "Analysts" },
+    pipeline: { singular: "Onboarding Pipeline", plural: "Onboarding Pipelines" },
+  }),
+  pipelines: [
+    {
+      key: "onboarding",
+      name: "Onboarding Pipeline",
+      isDefault: true,
+      stages: stages([
+        ["application_received", "Application Received", 10],
+        ["documents_pending", "Documents Pending", 25],
+        ["kyc_review", "KYC/KYB Review", 45],
+        ["risk_assessment", "Risk Assessment", 60],
+        ["compliance_approval", "Compliance Approval", 75],
+        ["integration", "Integration / Go-live", 90],
+        ["live", "Live", 100, "won"],
+        ["rejected", "Rejected", 0, "lost"],
+      ]),
+    },
+  ],
+  fields: [
+    { target: "ENTITY", key: "legal_entity_name", label: "Legal Entity Name", type: "text", section: "Company" },
+    { target: "ENTITY", key: "registration_number", label: "Registration / NTN", type: "text", section: "Company" },
+    { target: "ENTITY", key: "business_category", label: "Business Category (MCC)", type: "select", section: "Company", filterable: true, options: ["Retail", "E-commerce", "Travel", "Education", "Healthcare", "Digital Goods", "Gaming", "Crypto", "Other"] },
+    { target: "ENTITY", key: "country", label: "Country of Incorporation", type: "text", section: "Company", filterable: true },
+    { target: "ENTITY", key: "kyc_status", label: "KYC/KYB Status", type: "select", section: "Compliance", showOnCard: true, filterable: true, options: ["Not started", "Pending documents", "Under review", "Verified", "Rejected"] },
+    { target: "ENTITY", key: "compliance_tier", label: "Compliance / Risk Tier", type: "select", section: "Compliance", required: true, showOnCard: true, filterable: true, options: ["Tier 1 - Low", "Tier 2 - Medium", "Tier 3 - High"] },
+    { target: "ENTITY", key: "pep_screening", label: "PEP / Sanctions Hit", type: "boolean", section: "Compliance", filterable: true },
+    { target: "ENTITY", key: "monthly_txn_volume", label: "Expected Monthly Volume", type: "currency", section: "Commercial", showOnCard: true, validation: { min: 0 } },
+    { target: "ENTITY", key: "integration_type", label: "Integration", type: "select", section: "Commercial", options: ["Hosted checkout", "API", "Plugin", "Payment links"] },
+    { target: "DEAL", key: "product", label: "Product", type: "select", required: true, showOnCard: true, filterable: true, options: ["Payment Gateway", "Wallet", "Payouts", "Cards Issuing", "BNPL", "Lending"] },
+    { target: "DEAL", key: "documents_received", label: "Documents Received", type: "multiselect", options: ["Certificate of Incorporation", "Tax Certificate", "Bank Statement", "Director IDs", "Proof of Address", "Website T&Cs"] },
+    { target: "DEAL", key: "risk_score", label: "Risk Score (0-100)", type: "number", showOnCard: true, validation: { min: 0, max: 100 } },
+    { target: "DEAL", key: "assigned_analyst", label: "Compliance Analyst", type: "text", filterable: true },
+    { target: "DEAL", key: "sla_due_date", label: "SLA Due", type: "date", showOnCard: true, filterable: true },
+    { target: "DEAL", key: "mdr_rate", label: "MDR (%)", type: "number", validation: { min: 0, max: 10 } },
+  ],
+  kpis: [
+    { key: "in_review", label: "Applications in Review", format: "number", icon: "ScanSearch", metric: { kind: "count", source: "deal", where: { stageKeys: ["kyc_review", "risk_assessment", "compliance_approval"] } } },
+    { key: "live_merchants", label: "Live Merchants", format: "number", icon: "Store", metric: { kind: "count", source: "deal", where: { status: "won" } } },
+    {
+      key: "approval_rate",
+      label: "Approval Rate (90d)",
+      format: "percent",
+      icon: "ShieldCheck",
+      metric: {
+        kind: "ratio",
+        numerator: { kind: "count", source: "deal", where: { status: "won", period: "90d", periodField: "closedAt" } },
+        denominator: { kind: "count", source: "deal", where: { stageKeys: ["live", "rejected"], period: "90d", periodField: "closedAt" } },
+      },
+    },
+    { key: "expected_volume", label: "Expected Monthly Volume", format: "currency", icon: "Activity", metric: { kind: "sum", source: "entity", field: "custom.monthly_txn_volume", where: { custom: [{ key: "kyc_status", op: "eq", value: "Verified" }] } } },
+    { key: "high_risk", label: "High-risk Merchants", format: "number", icon: "ShieldExclamationPoint", metric: { kind: "count", source: "entity", where: { custom: [{ key: "compliance_tier", op: "eq", value: "Tier 3 - High" }] } } },
+    { key: "sla_breaches", label: "SLA Breaches", format: "number", icon: "AlarmClock", metric: { kind: "count", source: "deal", where: { status: "open", custom: [{ key: "sla_due_date", op: "overdue" }] } } },
+  ],
+  automations: [
+    { key: "kyc_review_webhook", name: "Entered KYC/KYB review → webhook", trigger: { type: "event", event: "stage.changed", pipelineKey: "onboarding", stageKey: "kyc_review" }, action: { type: "emit_webhook", event: "stage.changed" } },
+    { key: "sla_at_risk", name: "SLA due tomorrow → task", trigger: { type: "date_field_due", target: "DEAL", fieldKey: "sla_due_date", offsetDays: -1 }, action: { type: "create_task", title: "SLA at risk — review application", dueInDays: 0, priority: "HIGH" } },
+    { key: "merchant_live_webhook", name: "Merchant live → webhook", trigger: { type: "event", event: "stage.changed", pipelineKey: "onboarding", stageKey: "live" }, action: { type: "emit_webhook", event: "merchant.live" } },
+  ],
+  bookingResources: ["Compliance Team", "Integrations Team", "Sales"],
+  demo: {
+    entities: [
+      {
+        name: "ShopEase PK", kind: "ORGANIZATION", email: "finance@shopease.example",
+        customData: { legal_entity_name: "ShopEase (Pvt) Ltd", registration_number: "0123456-7", business_category: "E-commerce", country: "Pakistan", kyc_status: "Under review", compliance_tier: "Tier 2 - Medium", pep_screening: false, monthly_txn_volume: 250000, integration_type: "Plugin" },
+        deals: [{ title: "Payment gateway onboarding", value: 0, stageKey: "kyc_review", createdDaysAgo: 5, customData: { product: "Payment Gateway", documents_received: ["Certificate of Incorporation", "Tax Certificate", "Director IDs"], risk_score: 42, assigned_analyst: "Omar", sla_due_date: "@+2d", mdr_rate: 2.5 } }],
+      },
+      {
+        name: "SkyHop Travel", kind: "ORGANIZATION", email: "ops@skyhop.example",
+        customData: { legal_entity_name: "SkyHop Travel LLC", business_category: "Travel", country: "UAE", kyc_status: "Pending documents", compliance_tier: "Tier 3 - High", pep_screening: false, monthly_txn_volume: 900000, integration_type: "API" },
+        deals: [{ title: "Gateway + payouts", value: 0, stageKey: "documents_pending", createdDaysAgo: 9, customData: { product: "Payouts", documents_received: ["Certificate of Incorporation"], risk_score: 71, assigned_analyst: "Sara", sla_due_date: "@-1d" } }],
+      },
+      {
+        name: "EduNext Academy", kind: "ORGANIZATION", email: "accounts@edunext.example",
+        customData: { legal_entity_name: "EduNext Academy", business_category: "Education", country: "Pakistan", kyc_status: "Verified", compliance_tier: "Tier 1 - Low", pep_screening: false, monthly_txn_volume: 80000, integration_type: "Payment links" },
+        deals: [{ title: "Payment links", value: 0, stageKey: "live", createdDaysAgo: 25, customData: { product: "Payment Gateway", risk_score: 18, assigned_analyst: "Omar", mdr_rate: 2.0 } }],
+      },
+      {
+        name: "PixelPlay Games", kind: "ORGANIZATION", email: "legal@pixelplay.example",
+        customData: { legal_entity_name: "PixelPlay Games Ltd", business_category: "Gaming", country: "Cyprus", kyc_status: "Verified", compliance_tier: "Tier 2 - Medium", monthly_txn_volume: 400000, integration_type: "API" },
+        deals: [{ title: "Wallet top-ups", value: 0, stageKey: "integration", createdDaysAgo: 15, customData: { product: "Wallet", risk_score: 55, assigned_analyst: "Sara", sla_due_date: "@+6d" } }],
+      },
+      {
+        name: "CoinVault", kind: "ORGANIZATION", email: "hello@coinvault.example",
+        customData: { business_category: "Crypto", country: "Seychelles", kyc_status: "Rejected", compliance_tier: "Tier 3 - High", pep_screening: true, monthly_txn_volume: 2000000 },
+        deals: [{ title: "Card issuing", value: 0, stageKey: "rejected", createdDaysAgo: 30, customData: { product: "Cards Issuing", risk_score: 92, assigned_analyst: "Omar" } }],
+      },
+    ],
+  },
+});
