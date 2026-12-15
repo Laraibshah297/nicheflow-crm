@@ -1,0 +1,24 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { googleEnabled } from "@/auth";
+import { GoogleButton } from "@/components/auth/google-button";
+import { SignUpForm } from "@/components/auth/signup-form";
+
+export const metadata: Metadata = { title: "Create account" };
+
+export default function SignUpPage() {
+  return (
+    <div className="grid gap-6">
+      <div>
+        <h1 className="text-2xl font-semibold">Create your account</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Then pick your industry — your CRM sets itself up.</p>
+      </div>
+      {googleEnabled && <GoogleButton callbackUrl="/onboarding" />}
+      <SignUpForm />
+      <p className="text-sm text-muted-foreground">
+        Already have an account?{" "}
+        <Link href="/login" className="font-medium text-primary hover:underline">Sign in</Link>
+      </p>
+    </div>
+  );
+}

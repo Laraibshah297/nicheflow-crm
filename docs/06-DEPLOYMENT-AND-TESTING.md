@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `DATABASE_URL` | ✓ | `postgresql://nicheflow:nicheflow@localhost:5432/nicheflow?schema=public` |
 | `AUTH_SECRET` | ✓ | `openssl rand -base64 32` |
-| `AUTH_URL` | prod | `https://app.nicheflow.io` |
+| `AUTH_URL` | prod | `https://app.nicheflow.io` — or set `AUTH_TRUST_HOST=true` behind a trusted proxy / for local `next start` (Auth.js rejects untrusted hosts in production mode) |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | optional | Google provider is enabled only when both are set |
 | `ENCRYPTION_KEY` | ✓ | 32-byte base64 — encrypts webhook secrets (`openssl rand -base64 32`) |
 | `CRON_SECRET` | prod | Bearer token required by `/api/cron/*` |

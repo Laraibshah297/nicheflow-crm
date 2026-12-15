@@ -1,4 +1,5 @@
 import { ArrowRight } from "lucide-react";
+import Link from "next/link";
 import { NicheCard } from "@/components/crm/niche-card";
 import { Button } from "@/components/ui/button";
 import { nicheList } from "@/config/niches";
@@ -14,8 +15,13 @@ export default function HomePage() {
           Pick your niche and your workspace adapts: terminology, pipeline stages, custom fields, KPIs and automations.
         </p>
         <div className="mt-6 flex gap-3">
-          <Button size="lg" disabled title="Onboarding lands in Phase 2">
-            Create workspace <ArrowRight />
+          <Button size="lg" asChild>
+            <Link href="/signup">
+              Create workspace <ArrowRight />
+            </Link>
+          </Button>
+          <Button size="lg" variant="outline" asChild>
+            <Link href="/login">Sign in</Link>
           </Button>
         </div>
       </section>

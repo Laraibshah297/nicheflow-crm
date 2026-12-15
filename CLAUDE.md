@@ -124,8 +124,19 @@ src/
 - **Phase 1 (done):** Next.js 15 + Tailwind v4 + shadcn primitives, Prisma schema + `init`
   migration, 10 blueprints + validator, `BlueprintService.provision`, `TenantService.createWorkspace`,
   seed, Vitest (blueprints, custom fields, RBAC/terminology, DB provisioning).
-- **Next:** Phase 2 auth + onboarding wizard → Phase 3 workspace shell/`useNiche` → Phase 4 Kanban +
-  drawer → Phase 5 dashboard KPIs (`AnalyticsService` over the KPI DSL) → Phase 6 settings + webhooks.
+- **Phase 2 (done):** Auth.js v5 (Credentials + optional Google, JWT), middleware, `requireUser` /
+  `requireTenant` / `requireRole` / `requireCapability` in `src/server/auth/context.ts`, signup/login,
+  3-step onboarding wizard → `createWorkspaceAction`, `/app` router (last-workspace cookie), workspace
+  shell with `NicheProvider`/`useNiche()`, terminology sidebar, workspace switcher, interim overview.
+- **Next:** Phase 3 entities list + detail drawer + `DynamicFieldRenderer` → Phase 4 Kanban
+  (TanStack optimistic DnD) → Phase 5 KPI dashboard (`AnalyticsService`) → Phase 6 settings
+  (stages, fields, terminology, members/invites, webhooks). Onboarding's "invite team" step lands
+  with members management in Phase 6.
+
+Auth notes: pages/layouts use `requireTenant` (404 for non-members); server actions use the
+`*ForAction` variants and return `ActionResult` via `toActionError`. Zod schemas used by client
+forms live in `src/lib/validation/*` (never import services into client components).
+`next start` needs `AUTH_TRUST_HOST=true` or `AUTH_URL`.
 
 Config notes: Prisma reads `prisma.config.ts` (loads `.env` via dotenv; seed command lives there).
 `tests/*.db.test.ts` need `DATABASE_URL` and are skipped without it.

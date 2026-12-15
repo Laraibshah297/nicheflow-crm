@@ -1,27 +1,10 @@
-import { z } from "zod";
 import { getBlueprint } from "@/config/niches";
 import { slugify } from "@/lib/utils";
 import { tenantRepository } from "@/server/repositories/tenant.repository";
 import { withTransaction } from "@/server/repositories/transaction";
-import { NICHE_KEYS, type NicheBlueprint } from "@/types/blueprint";
+import { createWorkspaceSchema, type CreateWorkspaceInput } from "@/lib/validation/workspace";
+import type { NicheBlueprint } from "@/types/blueprint";
 import { BlueprintService, assertValidBlueprint } from "./blueprint.service";
-
-export const createWorkspaceSchema = z.object({
-  name: z.string().trim().min(2).max(80),
-  slug: z
-    .string()
-    .trim()
-    .regex(/^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/, "3–48 chars: lowercase letters, numbers and dashes")
-    .optional(),
-  nicheKey: z.enum(NICHE_KEYS),
-  /** Only for nicheKey = "custom" from the Custom Niche Builder; validated by BlueprintService */
-  customBlueprint: z.unknown().optional(),
-  currency: z.string().length(3).toUpperCase().optional(),
-  timezone: z.string().min(1).max(64).default("UTC"),
-  country: z.string().max(2).optional(),
-  demoData: z.boolean().default(true),
-});
-export type CreateWorkspaceInput = z.input<typeof createWorkspaceSchema>;
 
 export const TenantService = {
   /** Find a free slug based on `base` (`acme`, `acme-2`, …). */
@@ -77,3 +60,5 @@ export const TenantService = {
     );
   },
 };
+
+export { createWorkspaceSchema, type CreateWorkspaceInput };
