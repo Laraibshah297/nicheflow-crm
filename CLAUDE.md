@@ -128,7 +128,14 @@ src/
   `requireTenant` / `requireRole` / `requireCapability` in `src/server/auth/context.ts`, signup/login,
   3-step onboarding wizard → `createWorkspaceAction`, `/app` router (last-workspace cookie), workspace
   shell with `NicheProvider`/`useNiche()`, terminology sidebar, workspace switcher, interim overview.
-- **Next:** Phase 3 entities list + detail drawer + `DynamicFieldRenderer` → Phase 4 Kanban
+- **Phase 3 (done):** `EntityService` + entity/activity/task/deal/audit/webhook repositories;
+  entities list with URL-driven search, tag, owner and custom-field filters (`f.<key>`, `.gte`/`.lte`,
+  whitelisted to `filterable` defs, see `src/lib/custom-filters.ts`); `DynamicFieldRenderer` (all 12
+  types, grouped by section) with client+server validation from `buildCustomDataSchema`; detail
+  drawer (`?open=<id>` / `?new=1`) with Details, Timeline, Tasks and Linked tabs; audit diffs and
+  transactional webhook outbox (`WebhookService.emit(tx, …)` writes `WebhookDelivery` rows; the
+  dispatcher lands in Phase 6). ESLint `no-restricted-imports` enforces the layering rules.
+- **Next:** Phase 4 Kanban
   (TanStack optimistic DnD) → Phase 5 KPI dashboard (`AnalyticsService`) → Phase 6 settings
   (stages, fields, terminology, members/invites, webhooks). Onboarding's "invite team" step lands
   with members management in Phase 6.

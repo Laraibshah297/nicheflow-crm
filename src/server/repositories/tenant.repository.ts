@@ -45,6 +45,25 @@ export const tenantRepository = {
     });
   },
 
+  /** Members of a tenant (for owner/assignee pickers). */
+  listMembers(tenantId: string) {
+    return prisma.membership.findMany({
+      where: { tenantId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, role: true, user: { select: { name: true, email: true } } },
+    });
+  },
+
+  isMember(tx: Tx, tenantId: string, membershipId: string) {
+    return tx.membership.findFirst({ where: { id: membershipId, tenantId }, select: { id: true } }).then(Boolean);
+  },
+
+  settings(tenantId: string) {
+    return prisma.tenant
+      .findFirst({ where: { id: tenantId }, select: { settings: true } })
+      .then((t) => (t?.settings ?? {}) as { staffSeesAllRecords?: boolean; bookingResources?: string[] });
+  },
+
   listForUser(userId: string) {
     return prisma.membership.findMany({
       where: { userId, tenant: { deletedAt: null } },

@@ -90,9 +90,13 @@ export function buildCustomDataSchema(defs: FieldDefinitionLike[]) {
     if (def.archivedAt) continue;
     const value = fieldValueSchema(def);
     shape[def.key] = def.required
-      ? z.preprocess((x) => (isEmpty(x) ? undefined : x), value, {
-          errorMap: () => ({ message: `${def.label} is required` }),
-        })
+      ? z
+          .unknown()
+          .superRefine((x, ctx) => {
+            // fatal → stop here, so the user sees one clear message instead of a type error
+            if (isEmpty(x)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${def.label} is required`, fatal: true });
+          })
+          .pipe(value)
       : z.preprocess((x) => (isEmpty(x) ? null : x), value.nullable()).optional();
   }
   return z.object(shape).strip();

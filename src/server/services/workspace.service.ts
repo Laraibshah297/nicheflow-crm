@@ -1,7 +1,7 @@
 import { configRepository } from "@/server/repositories/config.repository";
 import { overviewRepository } from "@/server/repositories/overview.repository";
 import { tenantRepository } from "@/server/repositories/tenant.repository";
-import type { FieldTarget, FieldType, NicheKey } from "@/types/blueprint";
+import type { FieldTarget, FieldType, FieldValidation, NicheKey } from "@/types/blueprint";
 
 /** Structural subset of TenantContext — keeps services free of next/* imports. */
 export type TenantScope = { tenantId: string };
@@ -12,6 +12,9 @@ export type WorkspaceField = {
   key: string;
   label: string;
   type: FieldType;
+  validation: FieldValidation | null;
+  placeholder: string | null;
+  helpText: string | null;
   options: string[];
   required: boolean;
   section: string | null;
@@ -22,10 +25,11 @@ export type WorkspaceField = {
 export const WorkspaceService = {
   /** Serializable config handed to <NicheProvider>. */
   async getConfig(ctx: TenantScope) {
-    const [pipelines, fields, bookingResources] = await Promise.all([
+    const [pipelines, fields, bookingResources, members] = await Promise.all([
       configRepository.pipelinesWithStages(ctx.tenantId),
       configRepository.fieldDefinitions(ctx.tenantId),
       configRepository.bookingResources(ctx.tenantId),
+      tenantRepository.listMembers(ctx.tenantId),
     ]);
     return {
       pipelines: pipelines.map((p) => ({
@@ -49,6 +53,9 @@ export const WorkspaceService = {
         key: f.key,
         label: f.label,
         type: f.type,
+        validation: (f.validation ?? null) as FieldValidation | null,
+        placeholder: f.placeholder,
+        helpText: f.helpText,
         options: Array.isArray(f.options) ? (f.options as string[]) : [],
         required: f.required,
         section: f.section,
@@ -56,6 +63,7 @@ export const WorkspaceService = {
         filterable: f.filterable,
       })),
       bookingResources,
+      members: members.map((m) => ({ id: m.id, name: m.user.name ?? m.user.email, role: m.role })),
     };
   },
 
