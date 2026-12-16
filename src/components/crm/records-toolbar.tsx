@@ -23,7 +23,18 @@ const DATE_RANGES = {
  * Search + custom-field filters, all reflected in the URL (shareable, server-rendered results).
  * Filter controls are generated from the tenant's `filterable` field definitions.
  */
-export function RecordsToolbar({ target, tags }: { target: FieldTarget; tags: string[] }) {
+export function RecordsToolbar({
+  target,
+  tags = [],
+  term = "entity",
+  searchHint = "name, email or phone",
+}: {
+  target: FieldTarget;
+  tags?: string[];
+  /** Whose terminology labels the search box and add button. */
+  term?: "entity" | "deal";
+  searchHint?: string;
+}) {
   const { t, fieldsFor } = useNiche();
   const router = useRouter();
   const pathname = usePathname();
@@ -68,8 +79,8 @@ export function RecordsToolbar({ target, tags }: { target: FieldTarget; tags: st
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={`Search ${t("entity.plural", { case: "lower" })} by name, email or phone`}
-            aria-label={`Search ${t("entity.plural", { case: "lower" })}`}
+            placeholder={`Search ${t(`${term}.plural`, { case: "lower" })} by ${searchHint}`}
+            aria-label={`Search ${t(`${term}.plural`, { case: "lower" })}`}
             className="pl-9"
           />
         </div>
@@ -82,7 +93,7 @@ export function RecordsToolbar({ target, tags }: { target: FieldTarget; tags: st
         </Button>
         <Button asChild>
           <Link href={`${pathname}?${new URLSearchParams({ ...Object.fromEntries(params), new: "1" })}`} scroll={false}>
-            <Plus /> {t.action("add", "entity")}
+            <Plus /> {t.action("add", term)}
           </Link>
         </Button>
       </div>
@@ -134,7 +145,7 @@ export function RecordsToolbar({ target, tags }: { target: FieldTarget; tags: st
               );
             }
             return (
-              <Input key={f.key} aria-label={f.label} placeholder={`${f.label} contains`} defaultValue={params.get(k) ?? ""} onBlur={(e) => apply({ [k]: e.target.value.trim() || null })} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} className="h-8 w-40 text-xs" />
+              <Input key={f.key} aria-label={f.label} placeholder={`${f.label} contains`} defaultValue={params.get(k) ?? ""} onBlur={(e) => apply({ [k]: e.target.value.trim() || null })} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} className="h-8 w-52 text-xs" />
             );
           })}
           {activeCount > 0 && (

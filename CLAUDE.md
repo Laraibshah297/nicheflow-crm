@@ -135,8 +135,16 @@ src/
   drawer (`?open=<id>` / `?new=1`) with Details, Timeline, Tasks and Linked tabs; audit diffs and
   transactional webhook outbox (`WebhookService.emit(tx, …)` writes `WebhookDelivery` rows; the
   dispatcher lands in Phase 6). ESLint `no-restricted-imports` enforces the layering rules.
-- **Next:** Phase 4 Kanban
-  (TanStack optimistic DnD) → Phase 5 KPI dashboard (`AnalyticsService`) → Phase 6 settings
+- **Phase 4 (done):** `DealService` (board, detail, create/update, `move`, `quickAdd`, remove) +
+  `dealRepository` / `pipelineRepository`; fractional positions (`src/lib/fractional.ts`, column
+  row-lock + re-spacing); stage moves write `STAGE_CHANGE` activity, audit, `stage.changed` and
+  `deal.won`/`deal.lost`. `/w/[slug]/pipeline`: pipeline tabs, toolbar with DEAL filters, dnd-kit
+  board (pointer + keyboard: Space/arrows/Space, Enter opens) with optimistic TanStack mutations,
+  rollback toast, live column totals and weighted forecast, column quick-add, deal drawer (shared
+  `record-panels.tsx`), record picker. `GET /api/w/[slug]/board` feeds refetches. Pure board state
+  helpers in `components/crm/kanban/board-state.ts` are unit-tested. `ownerScope()` applies
+  `staffSeesAllRecords=false` to boards, details and edits of both entities and deals.
+- **Next:** Phase 5 KPI dashboard (`AnalyticsService`) → Phase 6 settings
   (stages, fields, terminology, members/invites, webhooks). Onboarding's "invite team" step lands
   with members management in Phase 6.
 

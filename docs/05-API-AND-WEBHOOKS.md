@@ -114,7 +114,10 @@ export const webhookEndpointSchema = z.object({
 | `createEntityAction` / `updateEntityAction` | STAFF | `entityInputSchema` (+ `id`) | `Entity` |
 | `deleteEntityAction` | MANAGER | `{ id }` | void (soft) |
 | `createDealAction` / `updateDealAction` | STAFF | `dealInputSchema` | `Deal` |
-| `moveDealStageAction` | STAFF | `moveDealSchema` | `Deal` |
+| `moveDealStageAction` | STAFF | `moveDealSchema` | `{ id, stageId, position, status, stageChanged }` |
+| `quickAddDealAction` | STAFF | `quickAddDealSchema` (`{ stageId, name, phone?, value? }`) | `{ id, entityId, reusedEntity }` |
+| `deleteDealAction` | MANAGER | `{ id }` | void (soft) |
+| `searchEntitiesAction` | STAFF | `q` | `{ id, name, phone }[]` (record picker, max 10) |
 | `createBookingAction` | STAFF | `bookingInputSchema` | `Booking` |
 | `logActivityAction` | STAFF | `{ type, body, entityId?, dealId? }` | `Activity` |
 | `createTaskAction` / `completeTaskAction` | STAFF | `{ title, dueAt?, assigneeId?, entityId?, dealId? }` | `Task` |
@@ -125,6 +128,17 @@ export const webhookEndpointSchema = z.object({
 | `createWebhookAction` | ADMIN | `webhookEndpointSchema` | `{ endpoint, secret }` (secret shown once) |
 | `sendTestWebhookAction` | ADMIN | `{ endpointId, event }` | `{ status, durationMs, responseBody }` |
 | `redeliverWebhookAction` | ADMIN | `{ deliveryId }` | `WebhookDelivery` |
+
+Internal (session-authenticated, not part of the public API): `GET /api/w/:slug/board` returns
+the Kanban DTO for `?pipeline`, `?q`, `?owner=me`, `?f.<key>` — the board's TanStack Query refetch
+source. 401 when signed out, 404 for non-members.
+
+Move semantics: same stage = reorder only (no activity/event). New stage = `STAGE_CHANGE` activity,
+`stage_change` audit row, `stage.changed`, plus `deal.won` / `deal.lost` when entering an
+`isWon` / `isLost` stage (status + `closedAt` set; moving back out reopens). The target column is
+row-locked during the move; positions are fractional and the column is re-spaced when gaps run out.
+Quick-add reuses a record whose phone matches ignoring spaces/dashes, and skips required custom
+fields — such cards show "Needs details" until completed.
 
 ## 4. REST API v1
 

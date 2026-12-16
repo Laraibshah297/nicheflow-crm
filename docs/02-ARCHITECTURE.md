@@ -155,7 +155,7 @@ Server Action
        c. $transaction: update deal, insert Activity(STAGE_CHANGE), AuditLog
        d. if stage.isWon → closedAt, status=WON
        e. WebhookService.emit(tenantId, "stage.changed", payload)  // outbox row
-  7. revalidateTag(`board:${tenantId}:${pipelineId}`)
+  7. revalidatePath(`/w/${slug}`) only if the stage changed (overview totals)
   8. return { ok: true, data: deal }
 Client
   9. onError: rollback to snapshot + toast · onSettled: invalidate board query
@@ -170,7 +170,7 @@ Middleware (`src/middleware.ts`) only does cheap work: session presence for `/w/
 | --------------------------------- | ------------------------------------------------ | ------------------------------------ |
 | Tenant config (terms, fields, stages, KPIs) | `unstable_cache` keyed `cfg:{tenantId}`, tag `cfg:{tenantId}` | `revalidateTag` on any settings write |
 | Membership lookup                 | React `cache()` (per request)                    | n/a                                  |
-| Board data                        | RSC fetch + TanStack Query (client, 30 s stale)  | tag `board:{tenantId}:{pipelineId}`  |
+| Board data                        | RSC render → TanStack Query `initialData`; refetch via `GET /api/w/:slug/board` (30 s stale) | `invalidateQueries(["board", slug])` after writes |
 | Dashboard KPIs                    | `unstable_cache` 60 s, tag `kpi:{tenantId}`      | record writes revalidate tag         |
 | Static marketing                  | full static                                      | deploy                               |
 

@@ -77,16 +77,45 @@ export const entityRepository = {
     return db.entity.findFirst({ where: { id, tenantId, deletedAt: null } });
   },
 
+  /** Match ignoring spaces, dashes and brackets ("+92 300-1234567" = "+923001234567"). */
+  async findByPhone(tx: Tx, tenantId: string, phone: string) {
+    const normalized = phone.replace(/[\s()-]/g, "");
+    const rows = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+      SELECT id FROM entities
+      WHERE "tenantId" = ${tenantId} AND "deletedAt" IS NULL
+        AND regexp_replace(phone, '[\\s()-]', '', 'g') = ${normalized}
+      ORDER BY "createdAt" ASC LIMIT 1`);
+    return rows[0] ? tx.entity.findFirst({ where: { id: rows[0].id, tenantId } }) : null;
+  },
+
+  /** Lightweight name search for pickers (e.g. choosing a deal's record). */
+  search(tenantId: string, q: string, ownerId?: string) {
+    const term = q.trim();
+    return prisma.entity.findMany({
+      where: {
+        tenantId,
+        deletedAt: null,
+        ...(ownerId ? { ownerId } : {}),
+        ...(term
+          ? { OR: [{ name: { contains: term, mode: "insensitive" } }, { phone: { contains: term.replace(/\s+/g, "") } }] }
+          : {}),
+      },
+      orderBy: term ? { name: "asc" } : { createdAt: "desc" },
+      take: 10,
+      select: { id: true, name: true, phone: true },
+    });
+  },
+
   /** Everything the detail drawer needs, in one tenant-scoped query. */
-  findDetail(tenantId: string, id: string) {
+  findDetail(tenantId: string, id: string, ownerId?: string) {
     return prisma.entity.findFirst({
-      where: { id, tenantId, deletedAt: null },
+      where: { id, tenantId, deletedAt: null, ...(ownerId ? { ownerId } : {}) },
       include: {
         owner: ownerSelect,
         deals: {
           where: { tenantId, deletedAt: null },
           orderBy: { createdAt: "desc" },
-          include: { stage: { select: { name: true, color: true, isWon: true, isLost: true } }, pipeline: { select: { name: true } } },
+          include: { stage: { select: { name: true, color: true, isWon: true, isLost: true } }, pipeline: { select: { name: true, key: true } } },
         },
         bookings: { where: { tenantId, deletedAt: null }, orderBy: { startsAt: "desc" }, take: 20 },
         invoices: { where: { tenantId }, orderBy: { issuedAt: "desc" }, take: 20 },

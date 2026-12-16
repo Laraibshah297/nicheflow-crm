@@ -9,6 +9,7 @@ import { withTransaction, type Tx } from "@/server/repositories/transaction";
 import type { ServiceContext } from "@/types/context";
 import { AuditService, diff } from "./audit.service";
 import { NotFoundError, ValidationError } from "./errors";
+import { ownerScope } from "./visibility";
 import { toJson, WebhookService } from "./webhook.service";
 
 const memberName = (m: { user: { name: string | null; email: string } } | null | undefined) =>
@@ -33,13 +34,12 @@ export const EntityService = {
   /** List with search, tag, owner and custom-field filters (URL params `f.<key>[.gte|.lte]`). */
   async list(ctx: ServiceContext, params: Record<string, string | string[] | undefined>) {
     const one = (k: string) => (Array.isArray(params[k]) ? params[k]?.[0] : params[k]) as string | undefined;
-    const [defs, settings] = await Promise.all([entityDefs(ctx.tenantId), tenantRepository.settings(ctx.tenantId)]);
-    const staffScoped = ctx.role === "STAFF" && settings.staffSeesAllRecords === false;
+    const [defs, scope] = await Promise.all([entityDefs(ctx.tenantId), ownerScope(ctx)]);
     const filters = parseCustomFilters(params, defs);
     const page = await entityRepository.list(ctx.tenantId, {
       q: one("q")?.slice(0, 100),
       tag: one("tag")?.slice(0, 40),
-      ownerId: staffScoped ? ctx.membershipId : one("owner") === "me" ? ctx.membershipId : undefined,
+      ownerId: scope ?? (one("owner") === "me" ? ctx.membershipId : undefined),
       filters,
       cursor: one("cursor"),
       limit: ENTITY_PAGE_SIZE,
@@ -65,7 +65,7 @@ export const EntityService = {
 
   /** Drawer DTO (Decimals → numbers so it can cross into client components). */
   async detail(ctx: ServiceContext, id: string) {
-    const e = await entityRepository.findDetail(ctx.tenantId, id);
+    const e = await entityRepository.findDetail(ctx.tenantId, id, await ownerScope(ctx));
     if (!e) return null;
     return {
       id: e.id,
@@ -81,7 +81,7 @@ export const EntityService = {
       createdAt: e.createdAt,
       updatedAt: e.updatedAt,
       deals: e.deals.map((d) => ({
-        id: d.id, title: d.title, value: Number(d.value), status: d.status, pipeline: d.pipeline.name,
+        id: d.id, title: d.title, value: Number(d.value), status: d.status, pipeline: d.pipeline.name, pipelineKey: d.pipeline.key,
         stage: d.stage, createdAt: d.createdAt,
       })),
       bookings: e.bookings.map((b) => ({ id: b.id, title: b.title, startsAt: b.startsAt, endsAt: b.endsAt, resource: b.resource, status: b.status })),
@@ -122,9 +122,10 @@ export const EntityService = {
 
   async update(ctx: ServiceContext, id: string, raw: EntityInput) {
     const input = buildEntityFormSchema(await entityDefs(ctx.tenantId)).parse(raw);
+    const scope = await ownerScope(ctx);
     return withTransaction(async (tx) => {
       const before = await entityRepository.findById(ctx.tenantId, id, tx);
-      if (!before) throw new NotFoundError(ctx.terminology.entity.singular);
+      if (!before || (scope && before.ownerId !== scope)) throw new NotFoundError(ctx.terminology.entity.singular);
       const ownerId = input.ownerId || before.ownerId;
       if (ownerId !== before.ownerId && !can(ctx.role, "records.reassign")) throw new ForbiddenError("Only managers can reassign records.");
       await assertMember(tx, ctx, ownerId);
@@ -163,6 +164,17 @@ export const EntityService = {
       if (!(await entityRepository.softDelete(tx, ctx.tenantId, id))) throw new NotFoundError(ctx.terminology.entity.singular);
       await AuditService.record(tx, ctx, { action: "delete", resourceType: "Entity", resourceId: id });
     });
+  },
+
+  /** Id + name only (e.g. to prefill the deal form). Respects staff visibility. */
+  async summary(ctx: ServiceContext, id: string) {
+    const [e, scope] = await Promise.all([entityRepository.findById(ctx.tenantId, id), ownerScope(ctx)]);
+    return e && (!scope || e.ownerId === scope) ? { id: e.id, name: e.name } : null;
+  },
+
+  /** Picker search (deal form). Respects staff visibility. */
+  async search(ctx: ServiceContext, q: string) {
+    return entityRepository.search(ctx.tenantId, q.slice(0, 100), await ownerScope(ctx));
   },
 
   tags: (ctx: ServiceContext) => entityRepository.tags(ctx.tenantId).then((r) => r.map((t) => t.tag)),
