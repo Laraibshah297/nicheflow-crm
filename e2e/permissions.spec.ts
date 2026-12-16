@@ -6,6 +6,9 @@ test.beforeEach(async ({ page }) => login(page, users.staff));
 test("staff cannot open settings, export or import", async ({ page }) => {
   await page.goto(`${W}/settings`);
   await expect(page.getByRole("heading", { name: "Settings are for admins" })).toBeVisible();
+  await page.goto(`${W}/settings/booking-page`);
+  await expect(page.getByRole("heading", { name: "Settings are for admins" })).toBeVisible();
+  await expect(page.locator("[data-booking-page-form]")).toHaveCount(0);
 
   const res = await page.request.get(`${W.replace("/w/", "/api/w/")}/export/entities`);
   expect(res.status()).toBe(403);

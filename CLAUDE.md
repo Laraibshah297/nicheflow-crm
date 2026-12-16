@@ -218,8 +218,16 @@ src/
   (period, windows, email), `DigestService.runDue` from `/api/cron/digests` (every 15 min, 07:00–12:00
   local, claimed via `Membership.digestSentKey`, empty ones not sent), "Email me one now".
   `updateNotificationPrefsAction` now merges partial updates.
+- **Phase 12 (done):** Public booking page. Config in `Tenant.settings.bookingPage` (Settings →
+  Booking page, ADMIN): services (resource and/or members), opening hours, notice, horizon, gap,
+  auto-confirm. Pure slot engine `computeSlots` in `src/lib/booking-page.ts`. `/book/[slug]`
+  (public, 404 while off) → `PublicBookingService.book` re-checks the slot under the booking lock,
+  finds/creates the record, writes `Booking.source = "booking_page"` + hashed manage token, emits
+  `appointment.scheduled`, notifies (`booking.requested`), emails the client a
+  `/book/[slug]/manage/[token]` link to cancel (`reason: "client_cancelled"`). Honeypot + per-IP
+  and per-email limits. "Booked online" badge in the drawer.
 - **Next:** billing (provider-agnostic: manual payments / plan limits first), 2FA, booking import,
-  public booking page.
+  booking reminders (email/SMS) and an .ics attachment.
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`

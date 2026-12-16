@@ -37,7 +37,12 @@ export function BookingDrawer({ mode }: { mode: BookingDrawerMode | null }) {
       open={mode !== null}
       onClose={close}
       title={mode?.kind === "new" ? t.action("new", "booking") : editing && booking ? `Edit ${booking.title}` : (booking?.title ?? "")}
-      description={booking && !editing ? <StatusBadge status={booking.status} /> : undefined}
+      description={booking && !editing ? (
+        <span className="flex flex-wrap items-center gap-1.5">
+          <StatusBadge status={booking.status} />
+          {booking.source === "booking_page" && <Badge variant="outline" data-booking-online title="Booked by the client on the public booking page">Booked online</Badge>}
+        </span>
+      ) : undefined}
     >
       {mode?.kind === "new" && (
         <BookingForm

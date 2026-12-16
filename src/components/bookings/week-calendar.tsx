@@ -28,7 +28,7 @@ const tone: Record<BookingView["status"], string> = {
 };
 
 const describe = (b: BookingView) =>
-  `${b.startTime}–${b.endTime}, ${b.title}, ${b.entity.name}${b.resource ? `, ${b.resource}` : ""}${b.assignee ? `, with ${b.assignee.name}` : ""}, ${BOOKING_STATUS_LABEL[b.status]}`;
+  `${b.startTime}–${b.endTime}, ${b.title}, ${b.entity.name}${b.resource ? `, ${b.resource}` : ""}${b.assignee ? `, with ${b.assignee.name}` : ""}, ${BOOKING_STATUS_LABEL[b.status]}${b.source === "booking_page" ? ", booked online" : ""}`;
 
 /**
  * Server-rendered week grid (md+) and agenda list (phones). Every booking is a link that opens the

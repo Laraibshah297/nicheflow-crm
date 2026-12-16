@@ -35,6 +35,7 @@ export function bookingPayload(b: BookingRow) {
       resource: b.resource,
       status: b.status,
       notes: b.notes,
+      source: b.source,
       dealId: b.dealId,
       customData: b.customData,
     },
@@ -61,6 +62,7 @@ function view(b: BookingRow, zone: string) {
     resource: b.resource,
     status: b.status,
     notes: b.notes,
+    source: b.source,
     customData: (b.customData ?? {}) as Record<string, unknown>,
     entity: { id: b.entity.id, name: b.entity.name, phone: b.entity.phone },
     deal: b.deal,
@@ -84,7 +86,7 @@ async function notifyAssignee(tx: Tx, ctx: ServiceContext, b: BookingRow) {
   });
 }
 
-function describeSlot(b: { startsAt: Date; resource: string | null }, zone: string) {
+export function describeSlot(b: { startsAt: Date; resource: string | null }, zone: string) {
   return `${formatDate(b.startsAt, { timezone: zone }, true)}${b.resource ? ` · ${b.resource}` : ""}`;
 }
 

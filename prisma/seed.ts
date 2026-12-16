@@ -8,6 +8,7 @@
 import bcrypt from "bcryptjs";
 import { PrismaClient, type Role } from "@prisma/client";
 import { NICHE_BLUEPRINTS } from "../src/config/niches";
+import { bookingPageSchema, defaultBookingPage } from "../src/lib/booking-page";
 import { TenantService } from "../src/server/services/tenant.service";
 import type { NicheKey } from "../src/types/blueprint";
 
@@ -46,6 +47,27 @@ async function addMember(tenantId: string, userId: string, role: Role) {
   });
 }
 
+/** Public booking page demo (docs/02 §6g): live at /book/smile-dental. */
+async function seedBookingPage(tenantId: string) {
+  const t = await prisma.tenant.findFirstOrThrow({ where: { id: tenantId }, select: { settings: true } });
+  const admin = await prisma.membership.findFirst({ where: { tenantId, role: "ADMIN" }, select: { id: true } });
+  const page = bookingPageSchema.parse({
+    ...defaultBookingPage(),
+    enabled: true,
+    title: "Book a dental appointment",
+    intro: "Pick a treatment and a time that suits you. New patients welcome.",
+    autoConfirm: false,
+    confirmationNote: "Please arrive 10 minutes early. Free parking behind the clinic.",
+    hours: [0, 1, 2, 3, 4, 5, 6].map((i) => (i < 5 ? { open: true, start: "09:00", end: "17:00" } : i === 5 ? { open: true, start: "10:00", end: "14:00" } : { open: false, start: "09:00", end: "17:00" })),
+    services: [
+      { id: "check-up", name: "Check-up", durationMinutes: 30, description: "Routine examination and advice.", price: 2500, resource: "Chair 1", memberIds: admin ? [admin.id] : [] },
+      { id: "cleaning", name: "Scale & polish", durationMinutes: 45, description: "Cleaning by our hygienist.", price: 4000, resource: "Hygienist Room", memberIds: [] },
+      { id: "consultation", name: "Consultation", durationMinutes: 30, description: "Discuss implants, braces or whitening.", price: null, resource: "Chair 2", memberIds: [] },
+    ],
+  });
+  await prisma.tenant.update({ where: { id: tenantId }, data: { settings: { ...(t.settings as Record<string, unknown>), bookingPage: page } } });
+}
+
 async function main() {
   const started = Date.now();
   console.log("🌱 Seeding NicheFlow demo data…");
@@ -74,6 +96,7 @@ async function main() {
     });
     await addMember(tenant.id, nicheUser.id, "ADMIN");
     if (STAFF_IN.includes(w.slug)) await addMember(tenant.id, staff.id, "STAFF");
+    if (w.slug === "smile-dental") await seedBookingPage(tenant.id);
 
     rows.push({
       workspace: w.slug,

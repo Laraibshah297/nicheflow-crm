@@ -347,7 +347,8 @@ idempotency records older than 24 h.
   and notifications the member has not switched off.
 - **In-app notifications.** `NotificationService.notify(tx, …)` writes a `Notification` for the
   member and, unless their `Membership.notificationPrefs.email[type] === false`, queues an email.
-  Types: `task.assigned`, `task.due`, `entity.assigned`, `deal.assigned`, `booking.assigned`.
+  Types: `task.assigned`, `task.due`, `entity.assigned`, `deal.assigned`, `booking.assigned`,
+  `booking.requested` (public booking page, Phase 12), `quote.responded`.
   Nobody is notified about their own action. The bell (sidebar / mobile header) polls
   `/api/w/:slug/notifications` every 60 s and on focus; `/w/:slug/notifications` lists all and
   holds the email preferences. Read notifications are purged after 90 days.
@@ -428,6 +429,41 @@ workspace time), unread notification count, and for MANAGER+ what happened yeste
 7 days (new records, new deals and value, won/lost, invoices paid, overdue invoices now). Empty
 digests are claimed but not sent. "Email me one now" (`sendDigestNowAction`) sends the current
 period immediately, even if empty, without touching the schedule (5 per hour).
+
+## 6g. Public booking page (Phase 12)
+
+Admins configure it in Settings → Booking page (`settings.general`); the config is
+`Tenant.settings.bookingPage` (`bookingPageSchema` in `src/lib/booking-page.ts`): on/off, heading,
+intro, up to 20 services (stable `id`, name, 5–480 min in steps of 5, description, display-only
+price, optional resource from Settings → General, optional members who provide it), opening hours
+per weekday in the workspace zone, start-time step (15/30/60), minimum notice, horizon (≤ 90
+days), gap between bookings, auto-confirm, phone required, confirmation note. Saving checks
+resources and members belong to the workspace and writes a `settings_change` audit row
+(`BookingPage`). Stored config that no longer parses reads as "off".
+
+`/book/:slug` (public, light style like share pages; 404 while off) lists services and bookable
+dates; times come from the server (`bookingSlotsAction`) via the pure slot engine
+`computeSlots`: inside opening hours, after the notice period, no overlap (± gap) with an active
+booking on the service's resource; with members, one must be free (the least-booked that day is
+assigned); with neither, any active booking blocks the time. DST: one slot per instant.
+
+`createPublicBookingAction` → `PublicBookingService.book`, in one transaction under the tenant's
+booking advisory lock: recompute the slot against fresh bookings (a taken slot is refused),
+find the client's record by email, else by phone on a record without an email (families share
+phones), else create it (`source: "booking_page"`, tag `online-booking`, owner = assignee), and
+create the booking (`source: "booking_page"`, SCHEDULED or CONFIRMED, notes = who booked + their
+note, `manageTokenHash` = SHA-256 of a 256-bit token). Then a SYSTEM activity, actor-less audit,
+`appointment.scheduled` (`source: "booking_page"`, so automations run), a `booking.requested`
+notification to the assignee (else owners/admins) and the client's `booking.confirmation`
+email with `/book/:slug/manage/:token`. Abuse controls: a honeypot field, 10 bookings per IP per
+hour, 5 per email per workspace per day, 300 slot lookups per IP per hour.
+
+`/book/:slug/manage/:token` (`noindex`, `no-referrer`) shows the booking; while it is
+SCHEDULED/CONFIRMED and in the future the client can cancel with an optional reason
+(`cancelPublicBookingAction`, 20 per IP per hour): status CANCELLED, the reason appended to the
+notes, activity, audit, `appointment.cancelled` (`reason: "client_cancelled"`), notification, and
+a `booking.cancelled` email. Manage links keep working after the page is turned off. Staff see a
+"Booked online" badge in the booking drawer.
 
 ## 7. Auth
 
