@@ -25,7 +25,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <LoginForm callbackUrl={callbackUrl} />
       <p className="text-sm text-muted-foreground">
         New to NicheFlow?{" "}
-        <Link href="/signup" className="font-medium text-primary hover:underline">Create an account</Link>
+        <Link href={callbackUrl ? `/signup?callbackUrl=${encodeURIComponent(callbackUrl)}` : "/signup"} className="font-medium text-primary hover:underline">Create an account</Link>
       </p>
     </div>
   );

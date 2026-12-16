@@ -1,7 +1,7 @@
 import { auditRepository } from "@/server/repositories/audit.repository";
 import type { Tx } from "@/server/repositories/transaction";
 import type { ServiceContext } from "@/types/context";
-import { toJson } from "./webhook.service";
+import { toJson } from "./webhook-outbox";
 
 const REDACT = /secret|password|token|hash/i;
 

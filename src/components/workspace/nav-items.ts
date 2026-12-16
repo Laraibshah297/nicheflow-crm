@@ -21,5 +21,5 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/bookings", icon: "CalendarDays", label: { term: "booking", plural: true }, available: false },
   { href: "/tasks", icon: "ListChecks", label: { term: "task", plural: true }, available: false },
   { href: "/invoices", icon: "Receipt", label: { term: "invoice", plural: true }, available: false },
-  { href: "/settings", icon: "Settings", label: { text: "Settings" }, minRole: "ADMIN", available: false },
+  { href: "/settings", icon: "Settings", label: { text: "Settings" }, minRole: "ADMIN", available: true },
 ];

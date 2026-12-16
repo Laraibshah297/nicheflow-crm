@@ -27,14 +27,15 @@ async function credentialsSignIn(email: string, password: string): Promise<boole
   return !(typeof result === "string" && /[?&]error=/.test(result));
 }
 
-export async function signUpAction(input: unknown): Promise<ActionResult<{ redirectTo: string }>> {
+export async function signUpAction(input: unknown, callbackUrl?: string): Promise<ActionResult<{ redirectTo: string }>> {
   try {
     const data = signUpSchema.parse(input);
     await AuthService.register(data);
     if (!(await credentialsSignIn(data.email, data.password))) {
       return { ok: false, error: "Account created, but sign-in failed. Please log in." };
     }
-    return { ok: true, data: { redirectTo: "/onboarding" } };
+    // From an invite link the user joins that workspace instead of creating one.
+    return { ok: true, data: { redirectTo: callbackUrl ? safeRedirect(callbackUrl) : "/onboarding" } };
   } catch (e) {
     if (e instanceof AuthError) return { ok: false, error: "Account created, but sign-in failed. Please log in." };
     return toActionError(e);

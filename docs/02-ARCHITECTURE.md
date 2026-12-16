@@ -153,6 +153,24 @@ A blueprint ships default automations, e.g. dental "Recall due in 14 days → em
 (n8n sends WhatsApp)". MVP action types: `emit_webhook`, `create_task`. Triggers are domain
 events (§6) plus a scheduled `date_field_due` trigger evaluated by a daily cron.
 
+Implementation (`AutomationService`, Phase 6):
+- **Event triggers run inside the emitting transaction.** `WebhookService.emit(tx, …)` queues the
+  outbox rows and then calls `AutomationService.onEvent`, which loads enabled automations for that
+  event (JSON-path filter on `trigger.event`), checks `stageKey` / `pipelineKey` / `where`
+  conditions (`src/lib/automation-match.ts`) against the deal or entity `customData`, and performs
+  the action. A failing automation therefore rolls back the business write — by design, so a
+  half-applied rule never leaves records out of sync.
+- `create_task` assigns the record's owner, else the actor. `emit_webhook` whose name equals the
+  triggering event is skipped (it would double-send). Every run writes an audit row
+  (`action "run"`, `resourceType "Automation"`), which also feeds "last run / runs in 30 days".
+- **Daily `date_field_due`:** `/api/cron/daily` → `runDaily(now)`. For each enabled rule it
+  computes "today" in the tenant time zone, looks up records whose date field equals
+  `today − offsetDays` (open deals only, live entities, ≤1000 per rule), and runs each in its own
+  transaction. Idempotent: `AutomationRun` has `unique(automationId, subjectId, firedOn)` and the
+  claim is `INSERT … ON CONFLICT DO NOTHING`, so re-running the cron the same day fires nothing twice.
+- Not emitted yet (no module): `task.due`, `appointment.*`, `invoice.paid`. Deleting a stage moves
+  its deals without emitting `stage.changed`.
+
 ## 4. Request lifecycle (Server Action example: move a Kanban card)
 
 ```text
@@ -210,11 +228,29 @@ outbox:
 This guarantees no event is lost if the app crashes after commit, and no event is sent for a
 rolled-back write. Delivery logs are visible in Settings → Webhooks with "Redeliver".
 
+Implementation (`WebhookDispatcher`, `webhookRepository.claimDue`):
+- **Claiming = leasing.** One `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED) RETURNING`
+  pushes `nextAttemptAt` forward by the lease, so concurrent dispatchers never take the same row
+  and a crashed one's rows come back on their own. `run({ tenantId })` limits a run to one tenant
+  (used by tests).
+- **Kick after actions.** Record and deal actions call `kickWebhookDispatcher()`, which runs a short
+  dispatch via `after()` once the response is sent, so receivers get events within seconds. The
+  1-minute cron is the safety net.
+- Results: 2xx → `SUCCEEDED` (resets the endpoint's `failureCount`); else retry on the schedule;
+  after attempt 6 → `FAILED`. 20 consecutive failures disable the endpoint and set
+  `disabledReason`; re-enabling clears the counter. Deliveries for a disabled endpoint are marked
+  FAILED ("Endpoint disabled; not sent.").
+- Test sends (`sendTest`) are synchronous, flagged `"test": true`, logged as a delivery, and never
+  touch `failureCount`. Redeliver copies the payload into a new PENDING row with the same `eventId`.
+- Transport: `node:http(s)` with a DNS `lookup` that re-checks the resolved IP (defeats DNS
+  rebinding), 10 s timeout, no redirects, 4 KB of response kept.
+
 ### 6.2 Security
 HMAC-SHA256 over `${timestamp}.${rawBody}` with the endpoint's secret; receivers reject
 timestamps older than 5 minutes. Secrets are encrypted at rest (AES-256-GCM with
 `ENCRYPTION_KEY`) and shown once on creation (re-revealable by Admin+). Outbound URLs must be
-`https` in production and are checked against private IP ranges (SSRF guard).
+`https` in production and are checked against private IP ranges (SSRF guard) both when saved and
+at connect time. `WEBHOOK_ALLOW_PRIVATE_URLS=true` relaxes this for local development only.
 
 ### 6.3 n8n / WhatsApp pattern
 ```text

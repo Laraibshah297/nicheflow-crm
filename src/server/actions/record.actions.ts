@@ -7,12 +7,14 @@ import { requireTenantForAction } from "@/server/auth/context";
 import { kpiTag } from "@/server/cache/dashboard";
 import { ActivityService, TaskService } from "@/server/services/activity.service";
 import { EntityService } from "@/server/services/entity.service";
+import { kickWebhookDispatcher } from "./_dispatch";
 import { toActionError } from "./_result";
 
 /** Thin actions: resolve tenant (membership-checked) → service → revalidate → ActionResult. */
 function revalidateRecords(ctx: { slug: string; tenantId: string }) {
   revalidatePath(`/w/${ctx.slug}`, "layout");
   revalidateTag(kpiTag(ctx.tenantId));
+  kickWebhookDispatcher();
 }
 
 export async function createEntityAction(slug: string, input: EntityInput): Promise<ActionResult<{ id: string }>> {

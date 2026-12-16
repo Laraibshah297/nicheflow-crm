@@ -197,7 +197,7 @@ export function KanbanBoard({ initial, query }: { initial: Board; query: string 
           },
         }}
       >
-        <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8" role="list" aria-label={`${board.pipeline.name} board`}>
+        <div className="relative -mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8" role="list" aria-label={`${board.pipeline.name} board`}>
           {board.stages.map((s) => (
             <Column
               key={s.id}

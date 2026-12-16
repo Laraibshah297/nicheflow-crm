@@ -4,7 +4,10 @@ import { cookies } from "next/headers";
 import { LAST_WORKSPACE_COOKIE } from "@/lib/constants";
 import type { ActionResult } from "@/lib/utils";
 import { requireTenantForAction, requireUserForAction } from "@/server/auth/context";
+import { onboardingInvitesSchema } from "@/lib/validation/settings";
+import { MemberService } from "@/server/services/member.service";
 import { TenantService, createWorkspaceSchema } from "@/server/services/tenant.service";
+import type { NicheKey, Terminology } from "@/types/blueprint";
 import { toActionError } from "./_result";
 
 async function rememberWorkspace(slug: string) {
@@ -17,14 +20,42 @@ async function rememberWorkspace(slug: string) {
   });
 }
 
-/** Onboarding: workspace + niche config + optional demo data in one transaction. */
-export async function createWorkspaceAction(input: unknown): Promise<ActionResult<{ slug: string }>> {
+/**
+ * Onboarding: workspace + niche config + optional demo data in one transaction, then the optional
+ * "Invite team" rows. Invitations are created after the workspace exists; one that fails (e.g. the
+ * owner's own email) is reported back but never rolls back the workspace.
+ */
+export async function createWorkspaceAction(
+  input: unknown,
+  rawInvites: unknown = [],
+): Promise<ActionResult<{ slug: string; invited: number; inviteErrors: string[] }>> {
   try {
     const userId = await requireUserForAction();
     const data = createWorkspaceSchema.parse(input);
-    const { tenant } = await TenantService.createWorkspace(userId, data);
+    const invites = onboardingInvitesSchema.parse(rawInvites ?? []);
+    const { tenant, membership } = await TenantService.createWorkspace(userId, data);
     await rememberWorkspace(tenant.slug);
-    return { ok: true, data: { slug: tenant.slug } };
+
+    const ctx = {
+      tenantId: tenant.id,
+      slug: tenant.slug,
+      niche: tenant.nicheKey as NicheKey,
+      terminology: tenant.terminology as unknown as Terminology,
+      membershipId: membership.id,
+      role: "OWNER" as const,
+      timezone: tenant.timezone,
+    };
+    let invited = 0;
+    const inviteErrors: string[] = [];
+    for (const row of invites) {
+      try {
+        await MemberService.invite(ctx, row);
+        invited++;
+      } catch (e) {
+        inviteErrors.push(`${row.email}: ${e instanceof Error ? e.message : "could not invite"}`);
+      }
+    }
+    return { ok: true, data: { slug: tenant.slug, invited, inviteErrors } };
   } catch (e) {
     return toActionError(e);
   }

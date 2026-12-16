@@ -44,7 +44,7 @@ Conventions: `id` = `cuid()` text; `createdAt`/`updatedAt` on everything; tables
 | `Account` / `Session` / `VerificationToken` | Auth.js adapter tables                                                  | |
 | `Tenant`          | name, slug (unique), nicheKey, nicheVersion, terminology JSONB, customBlueprint JSONB?, currency, timezone, country, settings JSONB, deletedAt | The "workspace" |
 | `Membership`      | tenantId, userId, role (`OWNER/ADMIN/MANAGER/STAFF`) — unique(tenantId,userId)                     | |
-| `Invitation`      | tenantId, email, role, tokenHash (unique), expiresAt, acceptedAt                                   | Token stored hashed |
+| `Invitation`      | tenantId, email, role, tokenHash (unique), tokenEnc?, invitedById, expiresAt, acceptedAt           | Token looked up by SHA-256 hash; `tokenEnc` (AES-GCM) lets admins copy the link again until accepted, then cleared |
 | `ApiKey`          | tenantId, name, prefix, keyHash (unique), lastUsedAt, revokedAt                                    | For n8n inbound calls |
 
 ### Niche configuration (materialised from blueprint)
@@ -69,8 +69,9 @@ Conventions: `id` = `cuid()` text; `createdAt`/`updatedAt` on everything; tables
 ### Integration & audit
 | Model             | Key columns |
 | ----------------- | ----------- |
-| `WebhookEndpoint` | tenantId, url, description, events text[], secretEnc, enabled, lastSuccessAt, failureCount |
+| `WebhookEndpoint` | tenantId, url, description, events text[], secretEnc, enabled, lastSuccessAt, failureCount, disabledReason? |
 | `WebhookDelivery` | tenantId, endpointId, event, eventId, payload JSONB, status (`PENDING/SUCCEEDED/FAILED`), attempt, nextAttemptAt, responseStatus, responseBody (truncated 2 KB), durationMs |
+| `AutomationRun`   | tenantId, automationId, subjectType, subjectId, firedOn (`YYYY-MM-DD`, tenant zone), createdAt — unique(automationId,subjectId,firedOn) | Idempotency for daily `date_field_due` runs |
 | `AuditLog`        | tenantId, actorId?, action, resourceType, resourceId, changes JSONB, ip, userAgent, createdAt |
 
 ## 3. Indexing strategy

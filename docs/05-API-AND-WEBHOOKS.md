@@ -109,7 +109,7 @@ export const webhookEndpointSchema = z.object({
 
 | Action | Min role | Input | Output |
 | --- | --- | --- | --- |
-| `createWorkspaceAction` | (authed) | `{ name, slug, nicheKey, currency, timezone, country, demoData }` | `{ slug }` |
+| `createWorkspaceAction` | (authed) | `{ name, slug, nicheKey, currency, timezone, country, demoData }`, `invites?: { email, role: ADMIN\|MANAGER\|STAFF }[]` (≤10, unique) | `{ slug, invited, inviteErrors }` |
 | `switchWorkspaceAction` | STAFF | `{ slug }` | void (sets cookie) |
 | `createEntityAction` / `updateEntityAction` | STAFF | `entityInputSchema` (+ `id`) | `Entity` |
 | `deleteEntityAction` | MANAGER | `{ id }` | void (soft) |
@@ -121,13 +121,36 @@ export const webhookEndpointSchema = z.object({
 | `createBookingAction` | STAFF | `bookingInputSchema` | `Booking` |
 | `logActivityAction` | STAFF | `{ type, body, entityId?, dealId? }` | `Activity` |
 | `createTaskAction` / `completeTaskAction` | STAFF | `{ title, dueAt?, assigneeId?, entityId?, dealId? }` | `Task` |
-| `upsertStageAction` / `reorderStagesAction` / `deleteStageAction` | ADMIN | stage fields / ordered ids / `{ id, moveDealsToStageId }` | `PipelineStage[]` |
-| `upsertCustomFieldAction` / `archiveCustomFieldAction` | ADMIN | `customFieldDefinitionSchema` | `CustomFieldDefinition` |
-| `updateTerminologyAction` | ADMIN | `Record<TermKey,{singular,plural}>` | `Terminology` |
-| `inviteMemberAction` / `changeRoleAction` / `removeMemberAction` | ADMIN | `{ email, role }` etc. | `Invitation` / `Membership` |
-| `createWebhookAction` | ADMIN | `webhookEndpointSchema` | `{ endpoint, secret }` (secret shown once) |
-| `sendTestWebhookAction` | ADMIN | `{ endpointId, event }` | `{ status, durationMs, responseBody }` |
-| `redeliverWebhookAction` | ADMIN | `{ deliveryId }` | `WebhookDelivery` |
+| `updateGeneralSettingsAction` | ADMIN | `generalSettingsSchema` (name, timezone, currency, staffSeesAllRecords) | void |
+| `renamePipelineAction` | ADMIN | `{ pipelineId, name }` | void |
+| `upsertStageAction` | ADMIN | `stageInputSchema` (`id?`, pipelineId, name, color, probability, isWon/isLost) | `{ id, key, reclassified }` — key derived once, never changes; won ⇒ 100 %, lost ⇒ 0 %; changing outcome re-syncs deal status |
+| `reorderStagesAction` | ADMIN | `{ pipelineId, ids }` | void |
+| `deleteStageAction` | ADMIN | `{ id, moveDealsToStageId? }` (required when the stage has deals; ≥3 stages) | `{ movedDeals }` |
+| `upsertCustomFieldAction` | ADMIN | `fieldDefinitionInputSchema` (type/target fixed after create) | `{ id, key }` |
+| `archiveCustomFieldAction` / `reorderCustomFieldsAction` | ADMIN | `(id, archived)` / `{ target, ids }` | void |
+| `updateTerminologyAction` | ADMIN | `Record<TermKey,{singular,plural}>` | void |
+| `inviteMemberAction` | ADMIN | `{ email, role }` (admins cannot invite owners) | `{ id, email, role, token, expiresAt }` |
+| `revokeInvitationAction` / `changeRoleAction` / `removeMemberAction` | ADMIN | id / `{ membershipId, role }` / id — last owner protected, no self-change | void |
+| `acceptInvitationAction` | (authed) | `token` (must match the invited email; 7-day TTL) | `{ slug }` |
+| `createWebhookAction` / `updateWebhookAction` | ADMIN | `webhookEndpointInputSchema` (≤10 endpoints) | `{ id, secret }` (secret shown once) / void |
+| `setWebhookEnabledAction` / `deleteWebhookAction` | ADMIN | id (+ enabled) | void |
+| `revealWebhookSecretAction` / `rotateWebhookSecretAction` | ADMIN | id (audited) | `{ secret }` |
+| `sendTestWebhookAction` | ADMIN | `{ endpointId, event }` | `{ ok, status, durationMs, body, error, deliveryId }` |
+| `redeliverWebhookAction` | ADMIN | `deliveryId` | void (new PENDING row, same event id) |
+| `upsertAutomationAction` | ADMIN | `automationInputSchema` (≤50) | `{ id, key }` |
+| `setAutomationEnabledAction` / `deleteAutomationAction` | ADMIN | id (+ enabled) | void |
+
+**Invite flow.** Admin creates a link (`/invite/<token>`), shown on Members and copyable until it is
+accepted or expires (no email sending yet). The public invite page shows the workspace and role;
+signed-out visitors sign up or log in with `callbackUrl` back to the page; a signed-in user with a
+different email sees a mismatch warning. Accepting creates the membership and opens the workspace.
+Onboarding's optional **Team** step creates the same invitations right after the workspace exists,
+then lands on Settings → Members.
+
+**Cron routes** (`Authorization: Bearer $CRON_SECRET`, timing-safe compare; 401 otherwise, also
+while the secret is still the `replace-me` placeholder):
+`GET|POST /api/cron/webhooks` → dispatcher (up to 8 batches); `GET|POST /api/cron/daily` →
+`date_field_due` automations, then a dispatch.
 
 Internal (session-authenticated, not part of the public API): `GET /api/w/:slug/board` returns
 the Kanban DTO for `?pipeline`, `?q`, `?owner=me`, `?f.<key>` — the board's TanStack Query refetch
@@ -167,10 +190,10 @@ fields — such cards show "Needs details" until completed.
 | `deal.created` | deal created | `deal`, `entity`, `stage` |
 | `stage.changed` | deal moved to another stage | `deal`, `entity`, `fromStage`, `toStage`, `movedBy` |
 | `deal.won` / `deal.lost` | moved into an `isWon` / `isLost` stage | `deal`, `entity`, `stage` |
-| `appointment.scheduled` | booking created (label follows terminology in `meta.terms`) | `booking`, `entity`, `assignee` |
+| `appointment.scheduled` | *(not emitted yet — bookings module)* booking created (label follows terminology in `meta.terms`) | `booking`, `entity`, `assignee` |
 | `appointment.updated` / `appointment.cancelled` | booking changed / cancelled | `booking`, `changes` |
-| `task.due` | task due within 1 h (cron) | `task` |
-| `invoice.paid` | invoice status → PAID | `invoice`, `entity` |
+| `task.due` | task due within 1 h (cron) — *not emitted yet* | `task` |
+| `invoice.paid` | invoice status → PAID — *not emitted yet* | `invoice`, `entity` |
 | `date_field.due` (+ niche aliases `recall.due`, `service.due`, `follow_up.due`, `deadline.approaching`) | automation `date_field_due` fires | `entity` or `deal`, `field`, `dueDate` |
 
 ### Envelope
@@ -220,7 +243,10 @@ return $input.all();
 ### Delivery semantics
 - At-least-once; receivers must dedupe on `X-NicheFlow-Delivery` / `id`.
 - 10 s timeout; any non-2xx retried at 1 m, 5 m, 30 m, 2 h, 12 h (6 attempts total).
-- An endpoint with 20 consecutive failures is auto-disabled and the Owner/Admins are notified.
+- An endpoint with 20 consecutive failures is auto-disabled; Settings → Webhooks shows it as paused
+  with the reason. Re-enabling resets the counter. (Email notification is not built yet.)
+- `X-NicheFlow-Delivery` is the delivery row id; a redelivery gets a new delivery id but keeps the
+  envelope `id`, so dedupe on `id` to treat it as the same event.
 - Ordering is best-effort per endpoint; use `createdAt` for ordering.
 
 ### Test payload button

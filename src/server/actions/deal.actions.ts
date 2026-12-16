@@ -7,12 +7,14 @@ import { requireTenantForAction } from "@/server/auth/context";
 import { kpiTag } from "@/server/cache/dashboard";
 import { DealService } from "@/server/services/deal.service";
 import { EntityService } from "@/server/services/entity.service";
+import { kickWebhookDispatcher } from "./_dispatch";
 import { toActionError } from "./_result";
 
 /** Thin actions: resolve tenant (membership-checked) → service → revalidate → ActionResult. */
 function revalidateWorkspace(ctx: { slug: string; tenantId: string }) {
   revalidatePath(`/w/${ctx.slug}`, "layout");
   revalidateTag(kpiTag(ctx.tenantId));
+  kickWebhookDispatcher();
 }
 
 export async function createDealAction(slug: string, input: DealInput): Promise<ActionResult<{ id: string }>> {
@@ -51,6 +53,7 @@ export async function moveDealStageAction(
     if (stageChanged) {
       revalidatePath(`/w/${slug}`, "page");
       revalidateTag(kpiTag(ctx.tenantId));
+      kickWebhookDispatcher(); // stage.changed / deal.won / deal.lost were queued
     }
     return { ok: true, data: { id: deal.id, stageId: deal.stageId, position: deal.position, status: deal.status, stageChanged } };
   } catch (e) {
@@ -68,6 +71,7 @@ export async function quickAddDealAction(
     revalidatePath(`/w/${slug}`, "page");
     revalidatePath(`/w/${slug}/entities`, "page");
     revalidateTag(kpiTag(ctx.tenantId));
+    kickWebhookDispatcher();
     return { ok: true, data: { id: r.deal.id, entityId: r.entity.id, reusedEntity: r.reusedEntity } };
   } catch (e) {
     return toActionError(e);

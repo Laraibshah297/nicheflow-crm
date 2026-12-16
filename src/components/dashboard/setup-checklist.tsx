@@ -9,8 +9,8 @@ export function SetupChecklist({ done, slug, t }: { done: Done; slug: string; t:
   const steps = [
     { key: "record", done: done.record, label: t.action("add", "entity"), href: `/w/${slug}/entities?new=1` },
     { key: "move", done: done.move, label: `Move a ${t("deal.singular", { case: "lower" })} to another stage`, href: `/w/${slug}/pipeline` },
-    { key: "field", done: done.field, label: "Add a custom field", href: null },
-    { key: "webhook", done: done.webhook, label: "Connect a webhook (n8n, Zapier…)", href: null },
+    { key: "field", done: done.field, label: "Add a custom field", href: `/w/${slug}/settings/fields` },
+    { key: "webhook", done: done.webhook, label: "Connect a webhook (n8n, Zapier…)", href: `/w/${slug}/settings/webhooks` },
   ];
   const completed = steps.filter((s) => s.done).length;
 
@@ -28,7 +28,6 @@ export function SetupChecklist({ done, slug, t }: { done: Done; slug: string; t:
               <Icon className={s.done ? "size-4 text-primary" : "size-4 text-muted-foreground"} aria-hidden />
               <span className={s.done ? "text-muted-foreground line-through" : ""}>{s.label}</span>
               <span className="sr-only">{s.done ? "(done)" : "(to do)"}</span>
-              {!s.href && !s.done && <span className="ml-auto text-xs text-muted-foreground">Settings · soon</span>}
             </>
           );
           return (

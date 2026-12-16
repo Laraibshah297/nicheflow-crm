@@ -151,9 +151,22 @@ src/
   (complete inline), setup checklist (ADMIN+). Cached 60 s via `getCachedDashboard`, tag
   `kpiTag(tenantId)` revalidated by record/deal actions. Chart colours: `--viz-1`/`--viz-2` in
   `globals.css` (validated pair; every chart has a legend or labels plus a "View as table").
-- **Next:** Phase 6 settings
-  (stages, fields, terminology, members/invites, webhooks). Onboarding's "invite team" step lands
-  with members management in Phase 6.
+- **Phase 6 (done):** Settings at `/w/[slug]/settings/*` (ADMIN+; others see a denied panel):
+  General, Pipelines (stable keys, one won/one lost, delete-with-move), Fields (type/target fixed,
+  archive), Terminology, Members (link invites: hashed token + encrypted copy, `/invite/[token]`,
+  last-owner protection), Webhooks, Automations. Onboarding has an optional 4th "Team" step.
+  Webhooks: outbox dispatcher (`WebhookDispatcher`, SKIP LOCKED leases, retries 1m→12h, auto-disable
+  at 20 failures), HMAC `v1=` signatures, AES-GCM secrets (`ENCRYPTION_KEY`), SSRF guard at save
+  and connect (`WEBHOOK_ALLOW_PRIVATE_URLS` dev-only), test send, redeliver; `kickWebhookDispatcher()`
+  (via `after()`) in any action that emits events. Automations run inside the emitting transaction;
+  `date_field_due` runs from `/api/cron/daily` with `AutomationRun` idempotency. Cron routes need
+  `Bearer CRON_SECRET`.
+- **Next:** bookings/appointments module (emits `appointment.*`), tasks page, invoices, REST API v1
+  with API keys.
+
+UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
+text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`
+on grids that contain such scrollers.
 
 Auth notes: pages/layouts use `requireTenant` (404 for non-members); server actions use the
 `*ForAction` variants and return `ActionResult` via `toActionError`. Zod schemas used by client

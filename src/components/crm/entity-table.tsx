@@ -23,7 +23,7 @@ export function EntityTable({
 }) {
   const cols = columns.slice(0, 3);
   return (
-    <div className="overflow-x-auto rounded-xl border">
+    <div className="relative overflow-x-auto rounded-xl border">
       <table className="w-full text-sm">
         <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
           <tr>

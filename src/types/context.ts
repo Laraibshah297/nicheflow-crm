@@ -12,4 +12,6 @@ export type ServiceContext = {
   terminology: Terminology;
   membershipId: string;
   role: Role;
+  /** IANA zone for "today" in automation date conditions; UTC when absent. */
+  timezone?: string;
 };

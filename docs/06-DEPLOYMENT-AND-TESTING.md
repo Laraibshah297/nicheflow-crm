@@ -9,7 +9,8 @@
 | `AUTH_URL` | prod | `https://app.nicheflow.io` — or set `AUTH_TRUST_HOST=true` behind a trusted proxy / for local `next start` (Auth.js rejects untrusted hosts in production mode) |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | optional | Google provider is enabled only when both are set |
 | `ENCRYPTION_KEY` | ✓ | 32-byte base64 — encrypts webhook secrets (`openssl rand -base64 32`) |
-| `CRON_SECRET` | prod | Bearer token required by `/api/cron/*` |
+| `CRON_SECRET` | prod | Bearer token required by `/api/cron/*` (`openssl rand -hex 32`); the routes refuse every call while it is unset or `replace-me` |
+| `WEBHOOK_ALLOW_PRIVATE_URLS` | dev only | `true` allows `http://` and private/loopback webhook URLs (local n8n, e2e receivers). **Never set in production** — it disables the SSRF guard |
 | `NEXT_PUBLIC_APP_URL` | ✓ | `http://localhost:3000` |
 | `SEED_DEMO_PASSWORD` | optional | Password for seeded demo users (default `demo12345`) |
 
@@ -58,7 +59,10 @@ A `staff@nicheflow.dev` user is `STAFF` in `smile-dental` and `torque-garage` fo
    `DIRECT_URL` for migrations.
 2. Build command: `prisma migrate deploy && next build`.
 3. Vercel Cron: `* * * * *` → `/api/cron/webhooks`, `0 3 * * *` → `/api/cron/daily`
-   (date-field automations, soft-delete purge).
+   (date-field automations; soft-delete purge is not built yet). Vercel sends
+   `Authorization: Bearer $CRON_SECRET` automatically when `CRON_SECRET` is set. Any other
+   scheduler: `curl -H "Authorization: Bearer $CRON_SECRET" https://app/api/cron/webhooks`.
+   Running the daily route more than once a day is safe (`AutomationRun` idempotency).
 
 **Option B — Docker (any VPS / ECS / Fly)**
 Multi-stage `Dockerfile` with `output: "standalone"`; run `prisma migrate deploy` as a release

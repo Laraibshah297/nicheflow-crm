@@ -173,23 +173,24 @@ model Tenant {
   updatedAt       DateTime  @updatedAt
   deletedAt       DateTime?
 
-  memberships      Membership[]
-  invitations      Invitation[]
-  apiKeys          ApiKey[]
-  pipelines        Pipeline[]
-  stages           PipelineStage[]
-  fieldDefinitions CustomFieldDefinition[]
-  kpis             KpiDefinition[]
-  automations      Automation[]
-  entities         Entity[]
-  deals            Deal[]
-  bookings         Booking[]
-  activities       Activity[]
-  tasks            Task[]
-  invoices         Invoice[]
-  webhookEndpoints WebhookEndpoint[]
+  memberships       Membership[]
+  invitations       Invitation[]
+  apiKeys           ApiKey[]
+  pipelines         Pipeline[]
+  stages            PipelineStage[]
+  fieldDefinitions  CustomFieldDefinition[]
+  kpis              KpiDefinition[]
+  automations       Automation[]
+  automationRuns    AutomationRun[]
+  entities          Entity[]
+  deals             Deal[]
+  bookings          Booking[]
+  activities        Activity[]
+  tasks             Task[]
+  invoices          Invoice[]
+  webhookEndpoints  WebhookEndpoint[]
   webhookDeliveries WebhookDelivery[]
-  auditLogs        AuditLog[]
+  auditLogs         AuditLog[]
 
   @@map("tenants")
 }
@@ -204,11 +205,11 @@ model Membership {
   tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  ownedEntities  Entity[]   @relation("EntityOwner")
-  ownedDeals     Deal[]     @relation("DealOwner")
-  assignedBookings Booking[] @relation("BookingAssignee")
-  assignedTasks  Task[]     @relation("TaskAssignee")
-  activities     Activity[] @relation("ActivityAuthor")
+  ownedEntities    Entity[]   @relation("EntityOwner")
+  ownedDeals       Deal[]     @relation("DealOwner")
+  assignedBookings Booking[]  @relation("BookingAssignee")
+  assignedTasks    Task[]     @relation("TaskAssignee")
+  activities       Activity[] @relation("ActivityAuthor")
 
   @@unique([tenantId, userId])
   @@index([userId])
@@ -216,16 +217,18 @@ model Membership {
 }
 
 model Invitation {
-  id         String    @id @default(cuid())
-  tenantId   String
-  email      String
-  role       Role      @default(STAFF)
-  tokenHash  String    @unique
+  id          String    @id @default(cuid())
+  tenantId    String
+  email       String
+  role        Role      @default(STAFF)
+  tokenHash   String    @unique
+  /// AES-256-GCM encrypted token so admins can copy the invite link again (no email sending yet)
+  tokenEnc    String?
   invitedById String?
-  expiresAt  DateTime
-  acceptedAt DateTime?
-  createdAt  DateTime  @default(now())
-  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, email])
   @@map("invitations")
@@ -338,20 +341,40 @@ model KpiDefinition {
 }
 
 model Automation {
-  id        String   @id @default(cuid())
+  id        String          @id @default(cuid())
   tenantId  String
   key       String
   name      String
   trigger   Json
   action    Json
-  enabled   Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  enabled   Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  runs      AutomationRun[]
 
   @@unique([tenantId, key])
   @@index([tenantId, enabled])
   @@map("automations")
+}
+
+/// One row per (automation, record, local day) a scheduled trigger fired for — makes the daily
+/// date_field_due sweep idempotent when cron retries or runs twice.
+model AutomationRun {
+  id           String      @id @default(cuid())
+  tenantId     String
+  automationId String
+  subjectType  FieldTarget
+  subjectId    String
+  /// tenant-local YYYY-MM-DD the trigger matched
+  firedOn      String
+  createdAt    DateTime    @default(now())
+  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  automation   Automation  @relation(fields: [automationId], references: [id], onDelete: Cascade)
+
+  @@unique([automationId, subjectId, firedOn])
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@map("automation_runs")
 }
 
 // ───────────────────────────── CRM records ─────────────────────────────
@@ -522,20 +545,22 @@ model Invoice {
 // ─────────────────────── Integrations & audit ───────────────────────
 
 model WebhookEndpoint {
-  id            String            @id @default(cuid())
-  tenantId      String
-  url           String
-  description   String?
-  events        String[]
+  id             String            @id @default(cuid())
+  tenantId       String
+  url            String
+  description    String?
+  events         String[]
   /// AES-256-GCM encrypted signing secret (iv:tag:ciphertext, base64)
-  secretEnc     String
-  enabled       Boolean           @default(true)
-  failureCount  Int               @default(0)
-  lastSuccessAt DateTime?
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
-  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  deliveries    WebhookDelivery[]
+  secretEnc      String
+  enabled        Boolean           @default(true)
+  failureCount   Int               @default(0)
+  lastSuccessAt  DateTime?
+  /// set when the dispatcher auto-disables the endpoint (20 consecutive failures)
+  disabledReason String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  tenant         Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deliveries     WebhookDelivery[]
 
   @@index([tenantId, enabled])
   @@map("webhook_endpoints")
