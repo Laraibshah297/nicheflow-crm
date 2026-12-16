@@ -98,7 +98,8 @@ so in Settings.
 | Tenant isolation | Vitest + test DB | Two tenants; every repository method called with tenant A's id never returns/mutates tenant B rows |
 | REST API | Vitest + test DB | Key auth (revoked/other tenant), idempotent replay and mismatch, partial PATCH, staff visibility through keys |
 | Email / notifications / import | Vitest + test DB | Outbox retries and bounces, notification opt-outs, invite mail, invoice send + share link, import dry run / update mode, rate limiter (`tests/phase9.db.test.ts`) |
-| E2E | Playwright (`e2e/`) | Login, lockout, signup → onboarding, records + ⌘K + CSV export, CSV import, invoice email + public share link, assignment → bell, staff permissions, phone layout (no horizontal overflow) |
+| Reset / quotes / Trash | Vitest + test DB | Reset token single use + expiry + rate limit, session version bump, system mail; client accept/decline (expired, invoices refused, automation task to the owner, notification, actor-less audit); Trash list, restore order, booking conflict on restore, purge (`tests/phase10.db.test.ts`) |
+| E2E | Playwright (`e2e/`) | Forgot → reset password (other session signed out), client accepts a quote from its share link, delete → Trash → restore, staff denied Trash, login, signup → onboarding, records + ⌘K + CSV export, CSV import, invoice email + public share link, assignment → bell, staff permissions, phone layout (no horizontal overflow) |
 
 **Running the e2e suite** (needs the seeded database and a production build):
 
@@ -137,5 +138,8 @@ before the suite.
 - [ ] `npm run e2e` green against the build
 - [ ] Email: send an invite and an invoice through the real SMTP provider; they arrive (not in spam), replies go to the sender, the share link opens signed out
 - [ ] CSV import: a 1 000-row file with duplicates → review counts make sense → import → tag filter shows them
+- [ ] Password reset: the email arrives, the link works once, other devices are signed out
+- [ ] Quote: client accepts from the share link → owner gets a notification; an expired quote can't be accepted
+- [ ] Trash: delete a record with deals → restore it → deals come back; staff don't see Trash
 - [ ] Light and dark mode visually checked on dashboard, board, drawer
 - [ ] Docs in `/docs` updated for any schema/API/blueprint change

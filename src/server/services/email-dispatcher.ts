@@ -22,12 +22,12 @@ export const EmailDispatcher = {
       const rows = await emailRepository.loadForSend(claimed.map((c) => c.id));
       for (const m of rows) {
         const attempt = m.attempt + 1;
-        if (m.tenant.deletedAt) {
+        if (m.tenant?.deletedAt) {
           await emailRepository.markFailed(m.tenantId, m.id, attempt, "Workspace deleted; not sent.");
           stats.failed++;
           continue;
         }
-        const r = await send({ fromName: m.tenant.name, to: m.to, replyTo: m.replyTo, subject: m.subject, html: m.html, text: m.text }).catch(
+        const r = await send({ fromName: m.tenant?.name ?? null, to: m.to, replyTo: m.replyTo, subject: m.subject, html: m.html, text: m.text }).catch(
           (e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : "Send failed", permanent: false }),
         );
         if (r.ok) {

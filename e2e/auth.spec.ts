@@ -19,6 +19,9 @@ test("wrong password is rejected, right one signs in", async ({ page }) => {
   await expect(alert(page)).toContainText(/invalid|incorrect/i);
   await login(page, users.admin);
   await expect(page.getByRole("navigation", { name: "Workspace" }).first()).toContainText("Patients");
+  // Signed in: the auth pages send you on.
+  await page.goto("/login");
+  await expect(page).toHaveURL(/\/w\//);
 });
 
 test("repeated failures lock the account for a while", async ({ page }) => {

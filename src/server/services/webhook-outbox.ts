@@ -11,6 +11,8 @@ export const toJson = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.In
 
 /** Who the event is about — enough to build the envelope (docs/05 §5). */
 export type EventScope = { tenantId: string; slug: string; niche: NicheKey; terminology: Terminology };
+/** Who caused an event: a member, or nobody (a client on a public page, a scheduled job). */
+export type EventActor = EventScope & { membershipId: string | null; timezone?: string };
 
 export function buildEnvelope(scope: EventScope, event: string, data: Record<string, unknown>, extra: { id?: string; test?: boolean } = {}) {
   return {

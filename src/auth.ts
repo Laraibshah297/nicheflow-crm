@@ -17,6 +17,23 @@ export const googleEnabled = Boolean(process.env.AUTH_GOOGLE_ID && process.env.A
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   adapter: authAdapter,
+  callbacks: {
+    ...authConfig.callbacks,
+    /**
+     * Node-side only (middleware keeps the edge-safe callback): stamp the user's session version
+     * into the JWT at sign-in and reject tokens whose stamp is stale — a password reset bumps the
+     * version and so signs the user out on every other device. Returning null clears the cookie.
+     */
+    async jwt({ token, user }) {
+      if (user?.id) {
+        token.uid = user.id;
+        token.sv = (await AuthService.currentSessionVersion(user.id)) ?? 0;
+        return token;
+      }
+      if (typeof token.uid !== "string") return token;
+      return (await AuthService.sessionValid(token.uid, typeof token.sv === "number" ? token.sv : 0)) ? token : null;
+    },
+  },
   providers: [
     Credentials({
       credentials: { email: {}, password: {} },

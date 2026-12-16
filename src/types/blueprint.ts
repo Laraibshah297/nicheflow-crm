@@ -176,6 +176,8 @@ export const DOMAIN_EVENTS = [
   "appointment.cancelled",
   "task.due",
   "invoice.paid",
+  "quote.accepted",
+  "quote.declined",
 ] as const;
 export type DomainEvent = (typeof DOMAIN_EVENTS)[number];
 

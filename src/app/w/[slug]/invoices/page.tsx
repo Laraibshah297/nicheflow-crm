@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 const STATUSES: Record<"INVOICE" | "QUOTE", InvoiceStatusKey[]> = {
   INVOICE: ["DRAFT", "SENT", "OVERDUE", "PAID", "VOID"],
-  QUOTE: ["DRAFT", "SENT", "ACCEPTED", "VOID"],
+  QUOTE: ["DRAFT", "SENT", "ACCEPTED", "DECLINED", "VOID"],
 };
 
 /** Invoices & quotes. URL: ?tab=quotes, ?status=, ?open=<id>, ?new=1[&entity&deal]. */

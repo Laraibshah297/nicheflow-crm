@@ -1,13 +1,14 @@
 import type { InvoiceKind, InvoiceStatus } from "@prisma/client";
-import { canMove, FIRST_NUMBER, INVOICE_PREFIX, INVOICE_STATUS_LABEL, invoiceTotals, lineCents, type LineItem } from "@/lib/invoices";
+import { canMove, FIRST_NUMBER, INVOICE_PREFIX, INVOICE_STATUS_LABEL, invoiceTotals, lineCents, QUOTE_RESPONDABLE, type LineItem } from "@/lib/invoices";
 import { formatMoney } from "@/lib/format";
 import { can, ForbiddenError } from "@/lib/rbac";
 import { addDaysIso, todayIn } from "@/lib/time";
 import { allDayInstant } from "@/lib/tasks";
-import { invoiceInputSchema, invoiceStatusSchema, sendInvoiceSchema, type InvoiceInput, type SendInvoiceInput } from "@/lib/validation/invoices";
+import { invoiceInputSchema, invoiceStatusSchema, quoteResponseSchema, sendInvoiceSchema, type InvoiceInput, type SendInvoiceInput } from "@/lib/validation/invoices";
 import { decryptSecret, encryptSecret, newToken, sha256Hex } from "@/lib/crypto";
 import { appLink, renderEmail } from "@/lib/email";
-import type { Terminology } from "@/types/blueprint";
+import type { NicheKey, Terminology } from "@/types/blueprint";
+import { memberRepository } from "@/server/repositories/member.repository";
 import { emailRepository } from "@/server/repositories/email.repository";
 import { notificationRepository } from "@/server/repositories/notification.repository";
 import { activityRepository } from "@/server/repositories/activity.repository";
@@ -19,6 +20,8 @@ import type { ServiceContext } from "@/types/context";
 import { AuditService, diff } from "./audit.service";
 import { NotFoundError, ValidationError } from "./errors";
 import { ownerScope } from "./visibility";
+import { NotificationService } from "./notification.service";
+import { RateLimiter } from "./rate-limit.service";
 import { toJson, WebhookService } from "./webhook.service";
 
 const tz = (ctx: ServiceContext) => ctx.timezone ?? "UTC";
@@ -54,6 +57,8 @@ function view(i: InvoiceRow) {
     /** First time the client opened the share link. */
     viewedAt: i.viewedAt?.toISOString() ?? null,
     shared: i.shareTokenHash !== null,
+    /** Client's answer on the share page (quotes). */
+    response: i.respondedAt ? { at: i.respondedAt.toISOString(), name: i.respondedName ?? "", note: i.responseNote } : null,
     notes: i.notes,
     sourceQuoteId: i.sourceQuoteId,
     entity: { id: i.entity.id, name: i.entity.name, email: i.entity.email, phone: i.entity.phone },
@@ -71,12 +76,20 @@ export function invoicePayload(i: InvoiceRow) {
       lineItems: lines(i.lineItems).map((l) => ({ ...l, amount: money(l.amount) })),
       issuedAt: day(i.issuedAt), dueAt: day(i.dueAt), sentAt: i.sentAt?.toISOString() ?? null, paidAt: i.paidAt?.toISOString() ?? null,
     },
-    entity: { id: i.entity.id, name: i.entity.name, email: i.entity.email, phone: i.entity.phone },
+    // ownerId: who looks after the record (membership id) — also where automation tasks go.
+    entity: { id: i.entity.id, name: i.entity.name, email: i.entity.email, phone: i.entity.phone, ownerId: i.entity.ownerId },
     deal: i.deal ? { id: i.deal.id, title: i.deal.title } : null,
   };
 }
 
 export const sharePath = (token: string) => `/share/invoices/${token}`;
+const SHARE_TOKEN_RE = /^[A-Za-z0-9_-]{20,100}$/;
+
+/** A quote's "valid until" is an all-day date; it lapses after that day ends in the workspace zone. */
+export function quoteExpired(dueAt: Date | null, zone: string, now = new Date()) {
+  const last = day(dueAt);
+  return last !== null && todayIn(zone, now) > last;
+}
 
 /** Existing share token, or a new one (stored as hash + encrypted copy). */
 async function ensureShareToken(tx: Tx, ctx: ServiceContext, i: InvoiceRow): Promise<string> {
@@ -117,7 +130,7 @@ function invoiceEmail(i: InvoiceRow, title: string, workspace: string, sender: s
         ["Total", "", money(Number(i.total))],
       ],
     },
-    cta: { label: `View ${title.toLowerCase()}`, url },
+    cta: { label: i.kind === "QUOTE" ? `View and accept ${title.toLowerCase()}` : `View ${title.toLowerCase()}`, url },
     footer: `Reply to this email to reach ${sender} at ${workspace}.`,
   });
 }
@@ -266,6 +279,9 @@ export const InvoiceService = {
         changes: { status: { from: before.status, to: status } },
       });
       if (status === "PAID") await WebhookService.emit(tx, ctx, "invoice.paid", invoicePayload(after));
+      if (after.kind === "QUOTE" && (status === "ACCEPTED" || status === "DECLINED")) {
+        await WebhookService.emit(tx, ctx, status === "ACCEPTED" ? "quote.accepted" : "quote.declined", { ...invoicePayload(after), response: { source: "staff" } });
+      }
       return view(after);
     });
   },
@@ -324,7 +340,7 @@ export const InvoiceService = {
 
   /** Public share page. Records the first view. Returns null for unknown tokens. */
   async publicView(token: string, now = new Date()) {
-    if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) return null;
+    if (!SHARE_TOKEN_RE.test(token)) return null;
     const i = await invoiceRepository.findByShareHash(sha256Hex(token));
     if (!i) return null;
     if (!i.viewedAt) await invoiceRepository.markViewed(i.tenantId, i.id, now);
@@ -333,7 +349,70 @@ export const InvoiceService = {
       invoice: view(i),
       workspace: { name: i.tenant.name, timezone: i.tenant.timezone },
       title: i.kind === "QUOTE" ? terms.quote.singular : terms.invoice.singular,
+      /** The client can accept/decline here (open quote, still valid). */
+      canRespond: i.kind === "QUOTE" && QUOTE_RESPONDABLE.includes(i.status) && !quoteExpired(i.dueAt, i.tenant.timezone, now),
+      expired: i.kind === "QUOTE" && QUOTE_RESPONDABLE.includes(i.status) && quoteExpired(i.dueAt, i.tenant.timezone, now),
     };
+  },
+
+  /**
+   * The client accepts or declines a quote from its share page (no account; the link token is the
+   * credential). Allowed once, from DRAFT/SENT, while the quote is still valid (its "valid until"
+   * date in the workspace's time zone). Writes the timeline, an audit row without an actor,
+   * `quote.accepted` / `quote.declined` (webhooks + automations) and notifies the record's owner,
+   * or the workspace's owners and admins when it has none.
+   */
+  async respond(token: string, raw: unknown, ip: string, now = new Date()) {
+    const input = quoteResponseSchema.parse(raw);
+    if (!SHARE_TOKEN_RE.test(token)) throw new NotFoundError("Quote");
+    if (!(await RateLimiter.hit(`quote-respond:${ip}`, 20, 60 * 60_000)).ok) throw new ValidationError("Too many attempts. Try again in an hour.");
+    const found = await invoiceRepository.findByShareHash(sha256Hex(token));
+    if (!found || found.kind !== "QUOTE") throw new NotFoundError("Quote");
+    const zone = found.tenant.timezone;
+    const terms = found.tenant.terminology as unknown as Terminology;
+    const noun = terms.quote.singular;
+    if (!QUOTE_RESPONDABLE.includes(found.status)) {
+      throw new ValidationError(found.status === "ACCEPTED" || found.status === "DECLINED"
+        ? `This ${noun.toLowerCase()} was already ${INVOICE_STATUS_LABEL[found.status].toLowerCase()}.`
+        : `This ${noun.toLowerCase()} can no longer be answered online.`);
+    }
+    if (quoteExpired(found.dueAt, zone, now)) throw new ValidationError(`This ${noun.toLowerCase()} expired on ${day(found.dueAt)}. Ask ${found.tenant.name} for a new one.`);
+
+    const status: "ACCEPTED" | "DECLINED" = input.decision === "accept" ? "ACCEPTED" : "DECLINED";
+    const scope = { tenantId: found.tenantId, slug: found.tenant.slug, niche: found.tenant.nicheKey as NicheKey, terminology: terms, membershipId: null, timezone: zone };
+    return withTransaction(async (tx) => {
+      const after = await invoiceRepository.respond(tx, found.tenantId, found.id, [...QUOTE_RESPONDABLE], {
+        status, respondedAt: now, respondedName: input.name, responseNote: input.note || null, ...(found.sentAt ? {} : { sentAt: now }),
+      });
+      if (!after) throw new ValidationError(`This ${noun.toLowerCase()} was answered meanwhile. Reload the page.`);
+      const verb = status === "ACCEPTED" ? "accepted" : "declined";
+      const amount = formatMoney(Number(after.total), { currency: after.currency, timezone: zone }, 2);
+      await activityRepository.create(tx, after.tenantId, {
+        type: "SYSTEM", entityId: after.entityId, dealId: after.dealId, authorId: null,
+        body: `${noun} ${after.number} ${verb} by ${input.name} on the share page · ${amount}${input.note ? `\n“${input.note}”` : ""}`,
+      });
+      await AuditService.recordSystem(tx, after.tenantId, {
+        action: "update", resourceType: "Quote", resourceId: after.id,
+        changes: { status: { from: found.status, to: status }, respondedBy: input.name, via: "share_link" },
+      });
+      await WebhookService.emit(tx, scope, status === "ACCEPTED" ? "quote.accepted" : "quote.declined", {
+        ...invoicePayload(after), response: { source: "client", name: input.name, note: input.note || null, at: now.toISOString() },
+      });
+      const owners = after.entity.ownerId
+        ? [after.entity.ownerId]
+        : (await memberRepository.list(after.tenantId)).filter((m) => m.role === "OWNER" || m.role === "ADMIN").map((m) => m.id);
+      for (const membershipId of owners) {
+        await NotificationService.notify(tx, {
+          tenantId: after.tenantId, actorMembershipId: null, membershipId, type: "quote.responded",
+          title: `${after.entity.name} ${verb} ${noun.toLowerCase()} ${after.number}`,
+          body: input.note ? `“${input.note.slice(0, 300)}” — ${input.name}` : `Answered by ${input.name}.`,
+          path: `/w/${found.tenant.slug}/invoices?tab=quotes&open=${after.id}`,
+          facts: [[terms.entity.singular, after.entity.name], ["Total", amount]],
+          ctaLabel: `Open ${noun.toLowerCase()}`,
+        });
+      }
+      return { status, number: after.number };
+    });
   },
 
   /** Accepted quote → new draft invoice (once per quote), issued today, due in 14 days. */

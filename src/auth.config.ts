@@ -5,7 +5,6 @@ import type { NextAuthConfig } from "next-auth";
  * Providers are added in `src/auth.ts`.
  */
 const PROTECTED = ["/app", "/onboarding", "/w/", "/print/"];
-const AUTH_PAGES = ["/login", "/signup"];
 
 export const authConfig = {
   pages: { signIn: "/login" },
@@ -18,9 +17,9 @@ export const authConfig = {
       if (PROTECTED.some((p) => path === p || path.startsWith(p.endsWith("/") ? p : `${p}/`))) {
         return loggedIn; // false → redirect to pages.signIn with callbackUrl
       }
-      if (loggedIn && AUTH_PAGES.includes(path)) {
-        return Response.redirect(new URL("/app", nextUrl));
-      }
+      // Signed-in visitors on /login and /signup are sent on by those pages themselves (Node side),
+      // not here: the edge can't see a revoked session (password reset), and bouncing a stale
+      // cookie to /app would loop with the page's redirect back to /login.
       return true;
     },
     jwt({ token, user }) {

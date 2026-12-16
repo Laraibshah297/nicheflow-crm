@@ -83,6 +83,7 @@ enum InvoiceStatus {
   DRAFT
   SENT
   ACCEPTED
+  DECLINED
   PAID
   VOID
   OVERDUE
@@ -103,17 +104,20 @@ enum DeliveryStatus {
 // ─────────────────────── Identity (global, Auth.js) ───────────────────────
 
 model User {
-  id            String       @id @default(cuid())
-  name          String?
-  email         String       @unique
-  emailVerified DateTime?
-  image         String?
-  passwordHash  String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  accounts      Account[]
-  sessions      Session[]
-  memberships   Membership[]
+  id             String               @id @default(cuid())
+  name           String?
+  email          String               @unique
+  emailVerified  DateTime?
+  image          String?
+  passwordHash   String?
+  /// Bumped when the password is reset: sessions (JWTs) carrying an older value are rejected
+  sessionVersion Int                  @default(0)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  accounts       Account[]
+  sessions       Session[]
+  memberships    Membership[]
+  passwordResets PasswordResetToken[]
 
   @@map("users")
 }
@@ -147,6 +151,21 @@ model Session {
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("sessions")
+}
+
+/// "Forgot password" links. Global (users are not tenant data). Only the SHA-256 of the token is stored.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
 }
 
 model VerificationToken {
@@ -588,6 +607,11 @@ model Invoice {
   shareTokenEnc  String?
   /// First time the share link was opened
   viewedAt       DateTime?
+  /// Quote accepted/declined by the client from the share page
+  respondedAt    DateTime?
+  /// Name the client typed when responding
+  respondedName  String?
+  responseNote   String?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -669,8 +693,9 @@ model AuditLog {
 /// them and sent by the email dispatcher (cron + after()), with retries.
 model EmailMessage {
   id            String      @id @default(cuid())
-  tenantId      String
-  /// invite | task.assigned | task.due | deal.assigned | booking.assigned | invoice.sent
+  /// Null for account mail that belongs to no workspace (password reset)
+  tenantId      String?
+  /// invite | invoice.sent | <notification type> | password.reset | password.changed
   kind          String
   to            String
   replyTo       String?
@@ -686,7 +711,7 @@ model EmailMessage {
   providerId    String?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
-  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant        Tenant?     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([status, nextAttemptAt])
   @@index([tenantId, createdAt(sort: Desc)])

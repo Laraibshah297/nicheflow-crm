@@ -106,7 +106,7 @@ function DealView({ deal, onEdit, onChanged }: { deal: DealDetail; onEdit: () =>
   }
 
   function remove() {
-    if (!confirm(`Delete ${deal.title}? It can be restored by an admin within 30 days.`)) return;
+    if (!confirm(`Delete ${deal.title}? It stays in the Trash for 30 days, where a manager can restore it.`)) return;
     startTransition(async () => {
       const res = await deleteDealAction(workspace.slug, deal.id);
       if (!res.ok) return setError(res.error);

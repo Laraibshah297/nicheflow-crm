@@ -19,7 +19,7 @@ import type { NicheKey, Terminology } from "@/types/blueprint";
 import type { ServiceContext } from "@/types/context";
 import { AuditService, diff } from "./audit.service";
 import { NotFoundError, ValidationError } from "./errors";
-import { enqueueEvent, toJson, type EventScope } from "./webhook-outbox";
+import { enqueueEvent, toJson, type EventActor, type EventScope } from "./webhook-outbox";
 import { uniqueKey } from "./settings.service";
 
 type Row = { id: string; key: string; name: string; trigger: unknown; action: unknown };
@@ -64,7 +64,7 @@ async function perform(tx: Tx, scope: Scope, row: Row, action: AutomationActionD
  * daily cron and are de-duplicated per (automation, record, local day) by AutomationRun.
  */
 export const AutomationService = {
-  async onEvent(tx: Tx, ctx: ServiceContext, event: string, data: Record<string, unknown>) {
+  async onEvent(tx: Tx, ctx: EventActor, event: string, data: Record<string, unknown>) {
     const rows = await automationRepository.forEvent(tx, ctx.tenantId, event);
     if (!rows.length) return 0;
     const today = todayIn(ctx.timezone ?? "UTC");

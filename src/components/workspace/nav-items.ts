@@ -7,7 +7,7 @@ import type { TermKey } from "@/types/blueprint";
  */
 export type NavItem = {
   href: string; // relative to /w/[slug]
-  icon: "LayoutDashboard" | "Users" | "Kanban" | "CalendarDays" | "ListChecks" | "Receipt" | "Settings";
+  icon: "LayoutDashboard" | "Users" | "Kanban" | "CalendarDays" | "ListChecks" | "Receipt" | "Trash2" | "Settings";
   label: { term: TermKey; plural: true } | { text: string };
   minRole?: Role;
   /** Phase in which the page ships; shown as "Soon" until then. */
@@ -21,5 +21,6 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/bookings", icon: "CalendarDays", label: { term: "booking", plural: true }, available: true },
   { href: "/tasks", icon: "ListChecks", label: { term: "task", plural: true }, available: true },
   { href: "/invoices", icon: "Receipt", label: { term: "invoice", plural: true }, available: true },
+  { href: "/trash", icon: "Trash2", label: { text: "Trash" }, minRole: "MANAGER", available: true },
   { href: "/settings", icon: "Settings", label: { text: "Settings" }, minRole: "ADMIN", available: true },
 ];

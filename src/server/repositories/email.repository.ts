@@ -17,11 +17,19 @@ export const emailRepository = {
     });
   },
 
+  /** Account mail that belongs to no workspace (password reset). */
+  enqueueSystem(tx: Tx, m: QueuedEmail) {
+    return tx.emailMessage.create({
+      data: { tenantId: null, kind: m.kind, to: m.to, replyTo: m.replyTo ?? null, subject: m.subject, html: m.html, text: m.text },
+      select: { id: true },
+    });
+  },
+
   /** Lease due rows (push nextAttemptAt forward) so concurrent workers never send one twice. */
   claimDue(now: Date, limit: number, leaseMs: number, tenantId?: string) {
     const leaseUntil = new Date(now.getTime() + leaseMs);
     const scope = tenantId ? Prisma.sql`AND "tenantId" = ${tenantId}` : Prisma.empty;
-    return prisma.$queryRaw<Array<{ id: string; tenantId: string }>>`
+    return prisma.$queryRaw<Array<{ id: string; tenantId: string | null }>>`
       UPDATE email_messages SET "nextAttemptAt" = ${leaseUntil}, "updatedAt" = now()
       WHERE id IN (
         SELECT id FROM email_messages
@@ -41,18 +49,19 @@ export const emailRepository = {
     });
   },
 
-  markSent(tenantId: string, id: string, attempt: number, providerId: string | null, now: Date) {
+  // `tenantId` null = system mail; Prisma matches it with IS NULL.
+  markSent(tenantId: string | null, id: string, attempt: number, providerId: string | null, now: Date) {
     return prisma.emailMessage.updateMany({
       where: { id, tenantId },
       data: { status: "SENT", attempt, sentAt: now, providerId, lastError: null },
     });
   },
 
-  markRetry(tenantId: string, id: string, attempt: number, nextAttemptAt: Date, error: string) {
+  markRetry(tenantId: string | null, id: string, attempt: number, nextAttemptAt: Date, error: string) {
     return prisma.emailMessage.updateMany({ where: { id, tenantId }, data: { attempt, nextAttemptAt, lastError: error.slice(0, 1000) } });
   },
 
-  markFailed(tenantId: string, id: string, attempt: number, error: string) {
+  markFailed(tenantId: string | null, id: string, attempt: number, error: string) {
     return prisma.emailMessage.updateMany({ where: { id, tenantId }, data: { status: "FAILED", attempt, lastError: error.slice(0, 1000) } });
   },
 

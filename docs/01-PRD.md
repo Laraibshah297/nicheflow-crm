@@ -116,13 +116,13 @@ not a certified EHR/EMR — clinical notes belong in the practice's clinical sys
 
 | Module                    | MVP                                                         | V2                                                   |
 | ------------------------- | ----------------------------------------------------------- | ---------------------------------------------------- |
-| Auth & workspaces         | Credentials + Google, switcher, invites                     | SSO/SAML, 2FA enforcement, SCIM                      |
+| Auth & workspaces         | Credentials + Google, switcher, invites, password reset by email (ends other sessions) | SSO/SAML, 2FA enforcement, SCIM                      |
 | Niche engine              | 9 blueprints + Custom builder, terminology, fields, KPIs    | Blueprint marketplace, versioned upgrades            |
-| Entities (contacts)       | CRUD, custom fields, tags, owner, search                    | Dedup/merge, relationships graph                     |
+| Entities (contacts)       | CRUD, custom fields, tags, owner, search; Trash with 30-day restore | Dedup/merge, relationships graph                     |
 | Deals / Jobs              | Multi-pipeline Kanban + list, optimistic DnD, filters       | Weighted forecasting, SLA timers per stage           |
 | Bookings                  | Create/list/calendar (week), resource (chair/bay) label     | Public booking page, 2-way Google Calendar sync      |
 | Activities & tasks        | Notes, calls, emails (logged), stage changes, tasks         | Email inbox sync, call recording                     |
-| Quotes & invoices         | Simple line items, status, mark paid (`invoice.paid`), email to client + public share link | Stripe payments, PDF templates, tax rules, online quote acceptance |
+| Quotes & invoices         | Simple line items, status, mark paid (`invoice.paid`), email to client + public share link; clients accept/decline quotes on that link | Online payments (provider-agnostic), PDF templates, tax rules, e-signature |
 | Dashboard                 | Niche KPIs, pipeline chart, trend, my tasks                 | Custom report builder                                |
 | Automations               | Outbound webhooks (HMAC), test payload, delivery log, retry | Native rule builder (if X then Y), WhatsApp templates|
 | Notifications             | In-app bell + per-member email for assignments and due tasks | Digest emails, push, Slack                           |

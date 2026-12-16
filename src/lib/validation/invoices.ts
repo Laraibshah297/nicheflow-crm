@@ -33,7 +33,7 @@ export const invoiceInputSchema = z
 export type InvoiceInput = z.input<typeof invoiceInputSchema>;
 export type InvoiceParsed = z.output<typeof invoiceInputSchema>;
 
-export const invoiceStatusSchema = z.object({ id: z.string().min(1).max(40), status: z.enum(["SENT", "ACCEPTED", "PAID", "VOID"]) });
+export const invoiceStatusSchema = z.object({ id: z.string().min(1).max(40), status: z.enum(["SENT", "ACCEPTED", "DECLINED", "PAID", "VOID"]) });
 
 /** "Send by email": `to` defaults to the record's email when left blank. */
 export const sendInvoiceSchema = z.object({
@@ -42,3 +42,11 @@ export const sendInvoiceSchema = z.object({
   message: z.string().trim().max(2000, "At most 2000 characters").optional().or(z.literal("")),
 });
 export type SendInvoiceInput = z.input<typeof sendInvoiceSchema>;
+
+/** Client's answer on a quote's public share page. */
+export const quoteResponseSchema = z.object({
+  decision: z.enum(["accept", "decline"]),
+  name: z.string().trim().min(2, "Type your full name").max(80),
+  note: z.string().trim().max(1000).optional().default(""),
+});
+export type QuoteResponseInput = z.input<typeof quoteResponseSchema>;

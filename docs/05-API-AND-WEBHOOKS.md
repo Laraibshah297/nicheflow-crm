@@ -145,11 +145,16 @@ export const webhookEndpointSchema = z.object({
 | `createTaskAction` / `updateTaskAction` | STAFF | `createTaskSchema`: `{ title, description?, dueAt?: date, dueTime?: "HH:MM", priority, assigneeId?, entityId?, dealId? }` — no time ⇒ all-day | `{ id }` — staff cannot reassign other people's tasks |
 | `setTaskCompletedAction` / `deleteTaskAction` | STAFF / MANAGER or assignee | `(id, completed)` / id | void |
 | `createInvoiceAction` / `updateInvoiceAction` | STAFF | `invoiceInputSchema`: `{ kind: INVOICE\|QUOTE, entityId, dealId?, issuedAt, dueAt?, taxRate, lineItems[1..100]{ description, quantity, unitPrice }, notes? }` | `{ id }` — update only while DRAFT |
-| `setInvoiceStatusAction` | STAFF (SENT/ACCEPTED) · MANAGER (`invoices.settle`: PAID/VOID) | `(id, status)` | `{ status }` — PAID emits `invoice.paid` |
+| `setInvoiceStatusAction` | STAFF (SENT/ACCEPTED/DECLINED) · MANAGER (`invoices.settle`: PAID/VOID) | `(id, status)` | `{ status }` — PAID emits `invoice.paid`; ACCEPTED/DECLINED on a quote emit `quote.accepted`/`quote.declined` (`response.source: "staff"`) |
 | `convertQuoteAction` | STAFF | quote id (ACCEPTED, once) | `{ id }` of the new DRAFT invoice |
 | `deleteInvoiceAction` | MANAGER | id (DRAFT only — otherwise void it) | void |
 | `sendInvoiceAction` | STAFF | `sendInvoiceSchema`: `{ id, to?, message? (≤2000) }` — `to` defaults to the record's email; not for VOID | invoice view + `to` — queues the email (lines + share link, `Reply-To` = sender), DRAFT → SENT, EMAIL activity, `send` audit row |
 | `invoiceShareLinkAction` | STAFF | id (not VOID) | `{ url }` — public `/share/invoices/<token>`; the same link every time |
+| `respondToQuoteAction` | public (share token) | `(token, quoteResponseSchema)`: `{ decision: accept\|decline, name (2–80), note? (≤1000) }` | `{ status, number }` — DRAFT/SENT quotes only, refused after the valid-until date; 20 per IP per hour; emits `quote.accepted`/`quote.declined` (`response.source: "client"`) and notifies the record owner |
+| `requestPasswordResetAction` | public | `forgotPasswordSchema` `{ email }` | always `{ redirectTo: "/forgot-password?sent=1" }` (no account enumeration; 3/email, 20/IP per hour) |
+| `resetPasswordAction` | public (reset token) | `(token, resetPasswordSchema)` `{ password (≥8), confirm }` | `{ redirectTo }` — signs the user in; other sessions end (`sessionVersion` bump) |
+| `restoreFromTrashAction` | MANAGER (`records.delete`) | `(type: entity\|deal\|booking, id)` | void — refused while the parent record is in the Trash, or (bookings) when the slot is now taken |
+| `purgeFromTrashAction` | ADMIN (`trash.purge`) | `(type, id)` | void — hard delete, `purge` audit row |
 | `importEntitiesAction` | MANAGER (`records.import`) | `importChunkSchema`: `{ mapping, rows[≤250][], firstRow, mode: skip\|update\|create, dateFormat: ymd\|dmy\|mdy, tag?, dryRun }` | `{ results: { row, status, message?, id? }[], counts }` — dry run writes nothing |
 | `markNotificationsReadAction` | STAFF | `(slug, ids?)` — own notifications only; omit `ids` for all | `{ updated }` |
 | `updateNotificationPrefsAction` | STAFF | `(slug, { email: { "<type>": boolean } })` — unknown types rejected | `null` |
@@ -208,7 +213,10 @@ source. 401 when signed out, 404 for non-members. Also session-authenticated:
 | `GET /api/w/:slug/notifications?limit=` | STAFF+ | `{ unread, items: { id, type, title, body, path, read, createdAt }[], nextCursor }` for the signed-in member — the bell's source |
 
 Public (no session): `GET /share/invoices/:token` — the invoice/quote page behind a share link
-(404 for an unknown token, a deleted record or a deleted workspace; `noindex`, `no-referrer`).
+(404 for an unknown token, a deleted record or a deleted workspace; `noindex`, `no-referrer`);
+quotes awaiting a reply show the accept/decline form. `GET /forgot-password` and
+`GET /reset-password/:token` (`noindex`; an invalid or used link says so).
+Session pages added in Phase 10: `/w/:slug/trash` (MANAGER+; `?type=entity|deal|booking`).
 
 Move semantics: same stage = reorder only (no activity/event). New stage = `STAGE_CHANGE` activity,
 `stage_change` audit row, `stage.changed`, plus `deal.won` / `deal.lost` when entering an
@@ -255,6 +263,7 @@ Not in v1 yet: DELETE endpoints, `/entities/lookup`, `/config` field definitions
 | `appointment.cancelled` | status → CANCELLED, or booking deleted (`reason: "deleted"`) | same as above |
 | `task.due` | once per due date (re-armed when it changes): timed tasks 1 h before, all-day tasks at 09:00 workspace time; every-minute cron; webhooks only (no automations) | `task` (`dueAt`, `allDay`, …), `assignee`, `entity`, `deal` |
 | `invoice.paid` | invoice SENT/OVERDUE → PAID | `invoice` (decimal-string amounts, `lineItems`), `entity`, `deal` |
+| `quote.accepted` / `quote.declined` | a quote is accepted/declined by the client on its share page or by staff | `invoice`, `entity` (incl. `ownerId`), `deal`, `response`: `{ source: "client", name, note, at }` or `{ source: "staff" }` |
 | `date_field.due` (+ niche aliases `recall.due`, `service.due`, `follow_up.due`, `deadline.approaching`) | automation `date_field_due` fires | `entity` or `deal`, `field`, `dueDate` |
 
 ### Envelope

@@ -8,7 +8,7 @@ import { oneLine } from "@/lib/email";
  * The sender is `EMAIL_FROM`; the display name becomes "<Workspace> via NicheFlow".
  */
 
-export type OutgoingMail = { fromName: string; to: string; replyTo?: string | null; subject: string; html: string; text: string };
+export type OutgoingMail = { fromName: string | null; to: string; replyTo?: string | null; subject: string; html: string; text: string };
 export type MailResult = { ok: true; id: string | null } | { ok: false; error: string; permanent: boolean };
 export type MailSender = (m: OutgoingMail) => Promise<MailResult>;
 
@@ -26,7 +26,8 @@ export function fromAddress(from = process.env.EMAIL_FROM || DEFAULT_FROM): stri
 }
 
 /** Display names are quoted, so commas or angle brackets in a workspace name can't add recipients. */
-export const fromHeader = (name: string) => ({ name: `${oneLine(name, 80).replace(/["\\]/g, "")} via NicheFlow`, address: fromAddress() });
+/** "<Workspace> via NicheFlow"; plain "NicheFlow" for account mail that has no workspace. */
+export const fromHeader = (name: string | null) => ({ name: name ? `${oneLine(name, 80).replace(/["\\]/g, "")} via NicheFlow` : "NicheFlow", address: fromAddress() });
 
 let smtp: Transporter | null = null;
 function smtpTransport(): Transporter {

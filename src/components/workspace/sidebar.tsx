@@ -1,14 +1,14 @@
 "use client";
 
-import { CalendarDays, Kanban, LayoutDashboard, ListChecks, Receipt, Settings, Users } from "lucide-react";
+import { CalendarDays, Kanban, LayoutDashboard, ListChecks, Receipt, Settings, Trash2, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useNiche } from "@/components/providers/niche-provider";
 import { hasRole } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
-import { NAV_ITEMS } from "./nav-items";
+import { NAV_ITEMS, type NavItem } from "./nav-items";
 
-const ICONS = { LayoutDashboard, Users, Kanban, CalendarDays, ListChecks, Receipt, Settings };
+const ICONS: Record<NavItem["icon"], LucideIcon> = { LayoutDashboard, Users, Kanban, CalendarDays, ListChecks, Receipt, Trash2, Settings };
 
 export function SidebarNav() {
   const { t, workspace, role } = useNiche();

@@ -40,7 +40,8 @@ Conventions: `id` = `cuid()` text; `createdAt`/`updatedAt` on everything; tables
 ### Identity & tenancy
 | Model             | Key columns                                                                                       | Notes |
 | ----------------- | ------------------------------------------------------------------------------------------------- | ----- |
-| `User`            | email (unique), name, passwordHash?, image, emailVerified                                          | Global, not tenant-scoped |
+| `User`            | email (unique), name, passwordHash?, image, emailVerified, sessionVersion Int (default 0; stamped into the JWT, bumped on password reset so other sessions end) | Global, not tenant-scoped |
+| `PasswordResetToken` | userId (cascade), tokenHash (unique, SHA-256), expiresAt (60 min), usedAt?, createdAt — index(userId), index(expiresAt) | Global. Issuing a new token deletes the user's unused ones; consumed once (`updateMany … usedAt: null`); purged by the daily cron a day after expiry |
 | `Account` / `Session` / `VerificationToken` | Auth.js adapter tables                                                  | |
 | `Tenant`          | name, slug (unique), nicheKey, nicheVersion, terminology JSONB, customBlueprint JSONB?, currency, timezone, country, settings JSONB, deletedAt | The "workspace" |
 | `Membership`      | tenantId, userId, role (`OWNER/ADMIN/MANAGER/STAFF`), notificationPrefs JSONB `{ email: { "<type>": false } }` (default `{}` = all on) — unique(tenantId,userId) | |
@@ -65,7 +66,7 @@ Conventions: `id` = `cuid()` text; `createdAt`/`updatedAt` on everything; tables
 | `Booking`  | tenantId, entityId, dealId?, title, startsAt, endsAt, resource, status (`SCHEDULED/CONFIRMED/COMPLETED/CANCELLED/NO_SHOW`), assigneeId?, customData JSONB, deletedAt |
 | `Activity` | tenantId, type (`NOTE/CALL/EMAIL/MEETING/STAGE_CHANGE/SYSTEM`), entityId?, dealId?, authorId?, body, meta JSONB, occurredAt |
 | `Task`     | tenantId, title, description, dueAt, dueAllDay (all-day dates stored at 12:00 UTC of the calendar date), dueNotifiedAt (set when `task.due` was queued; cleared when `dueAt` changes), completedAt, priority, assigneeId?, entityId?, dealId? |
-| `Invoice`  | tenantId, kind (`QUOTE/INVOICE`), number — unique(tenantId,kind,number), entityId, dealId?, status (`DRAFT/SENT/ACCEPTED/PAID/VOID/OVERDUE`), currency (copied from the tenant at creation), lineItems JSONB `[{description, quantity, unitPrice}]`, taxRate Decimal(5,2), subtotal, tax, total Decimal (computed in integer cents), issuedAt, dueAt, sentAt, paidAt, notes, sourceQuoteId? (a quote converts once — checked by the service under the numbering lock), shareTokenHash? (unique, SHA-256 of the public link token), shareTokenEnc? (AES-GCM copy to show the link again), viewedAt? (first view of the share page) | Numbers `INV-1001` / `Q-1001`, allocated under a per-tenant+kind advisory lock |
+| `Invoice`  | tenantId, kind (`QUOTE/INVOICE`), number — unique(tenantId,kind,number), entityId, dealId?, status (`DRAFT/SENT/ACCEPTED/DECLINED/PAID/VOID/OVERDUE`; DECLINED is quote-only), currency (copied from the tenant at creation), lineItems JSONB `[{description, quantity, unitPrice}]`, taxRate Decimal(5,2), subtotal, tax, total Decimal (computed in integer cents), issuedAt, dueAt, sentAt, paidAt, notes, sourceQuoteId? (a quote converts once — checked by the service under the numbering lock), shareTokenHash? (unique, SHA-256 of the public link token), shareTokenEnc? (AES-GCM copy to show the link again), viewedAt? (first view of the share page), respondedAt? / respondedName? / responseNote? (client's accept/decline on the share page) | Numbers `INV-1001` / `Q-1001`, allocated under a per-tenant+kind advisory lock |
 
 ### Integration & audit
 | Model             | Key columns |
@@ -73,10 +74,10 @@ Conventions: `id` = `cuid()` text; `createdAt`/`updatedAt` on everything; tables
 | `WebhookEndpoint` | tenantId, url, description, events text[], secretEnc, enabled, lastSuccessAt, failureCount, disabledReason? |
 | `WebhookDelivery` | tenantId, endpointId, event, eventId, payload JSONB, status (`PENDING/SUCCEEDED/FAILED`), attempt, nextAttemptAt, responseStatus, responseBody (truncated 2 KB), durationMs |
 | `AutomationRun`   | tenantId, automationId, subjectType, subjectId, firedOn (`YYYY-MM-DD`, tenant zone), createdAt — unique(automationId,subjectId,firedOn) | Idempotency for daily `date_field_due` runs |
-| `EmailMessage`    | tenantId, kind (`invite`, `invoice.sent`, or the notification type such as `task.assigned`), to, replyTo?, subject, html, text, status (`PENDING/SENT/FAILED`), attempt, nextAttemptAt, sentAt?, lastError?, providerId? — index(status,nextAttemptAt), index(tenantId,createdAt desc) | Email outbox; purged after 30 days |
+| `EmailMessage`    | tenantId? (null for account mail: `password.reset`, `password.changed`), kind (`invite`, `invoice.sent`, or the notification type such as `task.assigned`), to, replyTo?, subject, html, text, status (`PENDING/SENT/FAILED`), attempt, nextAttemptAt, sentAt?, lastError?, providerId? — index(status,nextAttemptAt), index(tenantId,createdAt desc) | Email outbox; purged after 30 days |
 | `Notification`    | tenantId, membershipId (cascade), type, title, body?, path?, readAt?, createdAt — index(tenantId,membershipId,createdAt desc), index(tenantId,membershipId,readAt) | In-app bell; read rows purged after 90 days |
 | `RateLimitBucket` | key (PK, e.g. `login:<email>`, `login-ip:<ip>`, `api:<keyId>`), windowStart, count — index(windowStart) | Not tenant data; buckets older than a day are purged |
-| `AuditLog`        | tenantId, actorId?, action, resourceType, resourceId, changes JSONB, ip, userAgent, createdAt |
+| `AuditLog`        | tenantId, actorId? (null for client actions on the share page), action, resourceType, resourceId, changes JSONB, ip, userAgent, createdAt |
 
 ## 3. Indexing strategy
 
@@ -128,17 +129,18 @@ Rules:
 ## 5. Soft deletes
 
 `Entity`, `Deal`, `Booking`, `Tenant` carry `deletedAt`. Repositories add `deletedAt: null` by
-default. `/api/cron/daily` hard-deletes rows soft-deleted more than 30 days ago (a "Trash"
-restore view is V2). A soft-deleted `Tenant` (owner deleted the workspace) is unreachable at once
+default. Deleted records appear in **Trash** (`/w/:slug/trash`, MANAGER+) where they can be
+restored or (ADMIN+) deleted forever; `/api/cron/daily` hard-deletes rows soft-deleted more than
+30 days ago. A soft-deleted `Tenant` (owner deleted the workspace) is unreachable at once
 and purged with all its data, via cascades, after the same 30 days. Operational tables are pruned
 by the same cron: `email_messages` after 30 days, read `notifications` after 90 days,
-`rate_limit_buckets` after a day. Unique constraints that must ignore deleted rows use partial indexes (V2).
+`rate_limit_buckets` and used/expired `password_reset_tokens` after a day. Unique constraints that must ignore deleted rows use partial indexes (V2).
 
 ## 6. Audit logging
 
 `AuditService.record(tx, ctx, { action, resourceType, resourceId, changes })` is called inside
 the same transaction as the write. `changes` stores a shallow diff `{ field: [before, after] }`
-with secrets redacted. Actions: `create`, `update`, `delete`, `restore`, `stage_change`,
+with secrets redacted. Actions: `create`, `update`, `delete`, `restore`, `purge`, `stage_change`,
 `role_change`, `settings_change`, `webhook_secret_rotate`. Audit rows are append-only (no update
 or delete paths in the repository).
 

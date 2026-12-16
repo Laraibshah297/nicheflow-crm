@@ -11,7 +11,7 @@ import type { ServiceContext } from "@/types/context";
 import { AuditService } from "./audit.service";
 import { AutomationService } from "./automation.service";
 import { NotFoundError, ValidationError } from "./errors";
-import { buildEnvelope, enqueueEvent, toJson } from "./webhook-outbox";
+import { buildEnvelope, enqueueEvent, toJson, type EventActor } from "./webhook-outbox";
 
 export { WEBHOOK_API_VERSION, toJson } from "./webhook-outbox";
 
@@ -66,7 +66,7 @@ function sampleData(event: string, ctx: ServiceContext, s: Sample): Record<strin
  * automations there too. Delivery happens in WebhookDispatcher after commit.
  */
 export const WebhookService = {
-  async emit(tx: Tx, ctx: ServiceContext, event: string, data: Record<string, unknown>) {
+  async emit(tx: Tx, ctx: EventActor, event: string, data: Record<string, unknown>) {
     const res = await enqueueEvent(tx, ctx, event, data);
     await AutomationService.onEvent(tx, ctx, event, data);
     return res;

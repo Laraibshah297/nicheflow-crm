@@ -76,7 +76,7 @@ function EntityView({ entity, onEdit }: { entity: EntityDetail; onEdit: () => vo
   const fmt = { currency: workspace.currency, timezone: workspace.timezone };
 
   function remove() {
-    if (!confirm(`Delete ${entity.name}? It can be restored by an admin within 30 days.`)) return;
+    if (!confirm(`Delete ${entity.name}? It stays in the Trash for 30 days, where a manager can restore it.`)) return;
     startTransition(async () => {
       const res = await deleteEntityAction(workspace.slug, entity.id);
       if (res.ok) nav.close();

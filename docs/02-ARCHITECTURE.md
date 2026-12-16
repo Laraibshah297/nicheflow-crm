@@ -376,11 +376,40 @@ nothing cleared) or created anyway. Owners are matched by member email. Imported
 `source = "import"` and an optional batch tag; one `import` audit row is written per chunk.
 Imports do not fire webhooks, automations or notifications (a bulk load would flood them).
 
+## 6e. Password reset, quote responses and Trash (Phase 10)
+
+- **Password reset.** `/forgot-password` → `requestPasswordResetAction` always answers "check your
+  email" (no account enumeration; 3 requests per email and 20 per IP per hour). A known email gets
+  a 32-byte token (SHA-256 stored in `PasswordResetToken`, 60 min, single use; older unused tokens
+  are deleted) mailed as `/reset-password/<token>` through the outbox as *system* mail
+  (`EmailMessage.tenantId = null`, From "NicheFlow"). Resetting sets the hash, bumps
+  `User.sessionVersion`, clears the login lockout, emails a "password changed" notice and signs the
+  user in.
+- **Session revocation.** The JWT carries `sv` (the session version at sign-in). The Node-side
+  `jwt` callback in `src/auth.ts` re-reads the version and returns `null` (signed out) when it no
+  longer matches. Middleware only checks that a session cookie exists; the "already signed in →
+  /app" redirect lives in the login/signup pages (`redirectIfSignedIn`) so a revoked cookie cannot
+  cause a redirect loop.
+- **Quote responses.** A SENT (or DRAFT) quote's share page shows Accept/Decline with the client's
+  name and an optional note (`respondToQuoteAction`, 20 per IP per hour, refused once the quote is
+  past its valid-until date in the tenant zone). The response sets the status, `respondedAt/Name/
+  Note`, a SYSTEM activity and an audit row with no actor, emits `quote.accepted`/`quote.declined`
+  (`response.source = "client"`; staff using "Mark accepted/declined" emit `"staff"`), runs
+  automations and notifies the record owner (else owners/admins) with `quote.responded`.
+  Services accept an `EventActor` (`membershipId: null` for these public events).
+- **Trash.** `TrashService` lists soft-deleted records, deals and bookings (MANAGER+,
+  `records.delete`) with who deleted them (from the audit log) and the purge date. Restore
+  checks the parent record is not itself deleted and re-runs the booking conflict check under the
+  booking lock; it writes a `restore` audit row and re-emits `appointment.scheduled`
+  (`reason: "restored"`) for active bookings. "Delete forever" (`trash.purge`, ADMIN+) hard-deletes
+  and writes `purge`.
+
 ## 7. Auth
 
 Auth.js v5, JWT strategy (edge-friendly middleware), Prisma adapter for users/accounts.
 Credentials provider verifies bcrypt hash; Google provider links by verified email. The JWT
-holds `userId` only — never roles or tenant (roles change, and a user has many tenants).
+holds `userId` and the session version only — never roles or tenant (roles change, and a user
+has many tenants). See §6e for reset and revocation.
 
 ## 8. Observability & ops
 Structured JSON logs with `tenantId`, `userId`, `requestId`; Sentry for errors; `AuditLog`

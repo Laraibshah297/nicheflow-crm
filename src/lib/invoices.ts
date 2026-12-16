@@ -24,6 +24,7 @@ export const INVOICE_STATUS_LABEL = {
   DRAFT: "Draft",
   SENT: "Sent",
   ACCEPTED: "Accepted",
+  DECLINED: "Declined",
   PAID: "Paid",
   VOID: "Void",
   OVERDUE: "Overdue",
@@ -34,8 +35,11 @@ export type InvoiceKindKey = keyof typeof INVOICE_PREFIX;
 /** Status moves a user can make. OVERDUE is set by the daily cron, never by hand. */
 export const INVOICE_TRANSITIONS: Record<InvoiceKindKey, Partial<Record<InvoiceStatusKey, InvoiceStatusKey[]>>> = {
   INVOICE: { DRAFT: ["SENT", "VOID"], SENT: ["PAID", "VOID"], OVERDUE: ["PAID", "VOID"] },
-  QUOTE: { DRAFT: ["SENT", "VOID"], SENT: ["ACCEPTED", "VOID"] },
+  QUOTE: { DRAFT: ["SENT", "VOID"], SENT: ["ACCEPTED", "DECLINED", "VOID"], DECLINED: ["SENT", "VOID"] },
 };
+
+/** Statuses from which the client can accept or decline a quote on its share page. */
+export const QUOTE_RESPONDABLE: readonly InvoiceStatusKey[] = ["DRAFT", "SENT"];
 
 export const canMove = (kind: InvoiceKindKey, from: InvoiceStatusKey, to: InvoiceStatusKey) =>
   INVOICE_TRANSITIONS[kind][from]?.includes(to) ?? false;

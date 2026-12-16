@@ -199,9 +199,19 @@ src/
   login lockout (10 per email / 15 min) and sign-up. `/api/cron/daily` housekeeping prunes old
   email, read notifications and buckets. Playwright suite in `e2e/` (`npm run e2e`) and GitHub
   Actions CI (`.github/workflows/ci.yml`).
-- **Next:** billing (Stripe subscriptions + plan gates), quote acceptance from the share page,
-  password reset (needs email — now available), Trash/restore for soft-deleted records, CSV import
-  for deals, digest emails.
+- **Phase 10 (done):** Password reset (`/forgot-password` → mailed single-use 60-min token in
+  `PasswordResetToken` → `/reset-password/[token]`; no account enumeration; `RESET_LIMIT`). Account
+  mail is system mail (`EmailMessage.tenantId = null`). `User.sessionVersion` is stamped into the
+  JWT (`sv`) and checked in the Node `jwt` callback (`src/auth.ts`); a reset bumps it, ending other
+  sessions. Quote responses: the share page lets the client accept/decline (name + note) →
+  `InvoiceService.respond` (rate-limited, refused after valid-until), status `DECLINED` added,
+  `quote.accepted`/`quote.declined` (`response.source` client|staff), SYSTEM activity, actor-less
+  audit (`AuditService.recordSystem`), owner notified (`quote.responded`). Public events use
+  `EventActor` (`membershipId: null`). Trash (`/w/[slug]/trash`, MANAGER+): restore entities, deals,
+  bookings (parent must be restored first; booking conflicts re-checked), "Delete forever" =
+  `trash.purge` (ADMIN+). Billing was deliberately skipped (no payment provider yet).
+- **Next:** billing (provider-agnostic: manual payments / plan limits first), CSV import for deals,
+  digest emails, 2FA.
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`
@@ -210,7 +220,9 @@ on grids that contain such scrollers.
 Auth notes: pages/layouts use `requireTenant` (404 for non-members); server actions use the
 `*ForAction` variants and return `ActionResult` via `toActionError`. Zod schemas used by client
 forms live in `src/lib/validation/*` (never import services into client components).
-`next start` needs `AUTH_TRUST_HOST=true` or `AUTH_URL`.
+`next start` needs `AUTH_TRUST_HOST=true` or `AUTH_URL`. Middleware (edge) only checks that a
+session cookie exists; never redirect signed-in users away from /login there — stale JWTs fail in
+the page and would loop. Pages call `redirectIfSignedIn()` instead.
 
 Config notes: Prisma reads `prisma.config.ts` (loads `.env` via dotenv; seed command lives there).
 `tests/*.db.test.ts` need `DATABASE_URL` and are skipped without it.

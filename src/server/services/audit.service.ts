@@ -32,4 +32,14 @@ export const AuditService = {
       changes: toJson(entry.changes ?? {}),
     });
   },
+  /** No member acted (a client on a public page, a scheduled job): `actorId` is null. */
+  recordSystem(tx: Tx, tenantId: string, entry: { action: string; resourceType: string; resourceId: string; changes?: Record<string, unknown> }) {
+    return auditRepository.record(tx, tenantId, {
+      actorId: null,
+      action: entry.action,
+      resourceType: entry.resourceType,
+      resourceId: entry.resourceId,
+      changes: toJson(entry.changes ?? {}),
+    });
+  },
 };

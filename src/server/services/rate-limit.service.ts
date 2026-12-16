@@ -84,3 +84,5 @@ export const RateLimiter = {
 /** Sign-in: 10 failed attempts per email per 15 minutes, 100 per IP. Sign-up: 10 per IP per hour. */
 export const LOGIN_LIMIT = { perEmail: 10, perIp: 100, windowMs: 15 * 60_000 };
 export const SIGNUP_LIMIT = { perIp: 10, windowMs: 60 * 60_000 };
+/** "Forgot password" requests: a few per address, more per network, per hour. */
+export const RESET_LIMIT = { perEmail: 3, perIp: 20, windowMs: 60 * 60_000 };

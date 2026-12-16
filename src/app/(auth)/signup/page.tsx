@@ -3,11 +3,13 @@ import Link from "next/link";
 import { googleEnabled } from "@/auth";
 import { GoogleButton } from "@/components/auth/google-button";
 import { SignUpForm } from "@/components/auth/signup-form";
+import { redirectIfSignedIn } from "../redirect-if-signed-in";
 
 export const metadata: Metadata = { title: "Create account" };
 
 export default async function SignUpPage({ searchParams }: { searchParams: Promise<{ callbackUrl?: string }> }) {
   const { callbackUrl } = await searchParams;
+  await redirectIfSignedIn(callbackUrl);
   return (
     <div className="grid gap-6">
       <div>

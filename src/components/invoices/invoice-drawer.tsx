@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, CheckCheck, FileOutput, Loader2, Mail, Pencil, Printer, Send, Trash2, Wallet } from "lucide-react";
+import { Ban, CheckCheck, FileOutput, Loader2, Mail, Pencil, Printer, Send, ThumbsDown, Trash2, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -23,8 +23,8 @@ export type InvoiceDrawerMode = { kind: "view"; invoice: InvoiceDetail } | { kin
 const CLEAR = { open: null, new: null, entity: null, deal: null } as const;
 
 export function InvoiceStatusBadge({ status }: { status: InvoiceStatusKey }) {
-  const variant = status === "PAID" || status === "ACCEPTED" ? "lime" : status === "SENT" || status === "OVERDUE" ? "outline" : "secondary";
-  return <Badge variant={variant} className={status === "VOID" ? "line-through" : status === "OVERDUE" ? "border-destructive text-destructive" : undefined}>{INVOICE_STATUS_LABEL[status]}</Badge>;
+  const variant = status === "PAID" || status === "ACCEPTED" ? "lime" : status === "SENT" || status === "OVERDUE" || status === "DECLINED" ? "outline" : "secondary";
+  return <Badge variant={variant} className={status === "VOID" ? "line-through" : status === "OVERDUE" || status === "DECLINED" ? "border-destructive text-destructive" : undefined}>{INVOICE_STATUS_LABEL[status]}</Badge>;
 }
 
 export function InvoiceDrawer({ mode }: { mode: InvoiceDrawerMode | null }) {
@@ -103,6 +103,7 @@ function InvoiceDetails({ invoice: inv, onEdit, onDeleted }: { invoice: InvoiceD
         )}
         {move("SENT") && <Button variant="outline" disabled={pending} onClick={() => status("SENT")}>{spin("SENT") || <Send />} Mark sent</Button>}
         {move("ACCEPTED") && <Button disabled={pending} onClick={() => status("ACCEPTED")}>{spin("ACCEPTED") || <CheckCheck />} Mark accepted</Button>}
+        {move("DECLINED") && <Button variant="outline" disabled={pending} onClick={() => status("DECLINED")}>{spin("DECLINED") || <ThumbsDown />} Mark declined</Button>}
         {move("PAID") && settle && <Button disabled={pending} onClick={() => status("PAID")}>{spin("PAID") || <Wallet />} Mark paid</Button>}
         {inv.kind === "QUOTE" && inv.status === "ACCEPTED" && !inv.convertedTo && (
           <Button
@@ -129,6 +130,14 @@ function InvoiceDetails({ invoice: inv, onEdit, onDeleted }: { invoice: InvoiceD
         />
       )}
       {sentTo && <p role="status" className="text-sm text-muted-foreground" data-sent-to>Emailed to {sentTo}.</p>}
+      {inv.response && (
+        <div className={`rounded-lg border p-3 text-sm ${inv.status === "ACCEPTED" ? "border-primary/40 bg-primary/5" : ""}`} data-client-response>
+          <p className="font-medium">
+            {inv.status === "DECLINED" ? "Declined" : "Accepted"} by {inv.response.name} on the share page · {formatDate(inv.response.at, workspace, true)}
+          </p>
+          {inv.response.note && <blockquote className="mt-1 border-l-2 pl-3 text-muted-foreground">{inv.response.note}</blockquote>}
+        </div>
+      )}
 
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         <Row label={t("entity.singular")} value={<Link className="underline-offset-4 hover:underline" href={`${w}/entities?open=${inv.entity.id}`}>{inv.entity.name}</Link>} />

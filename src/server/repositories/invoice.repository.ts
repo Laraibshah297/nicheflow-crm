@@ -102,8 +102,14 @@ export const invoiceRepository = {
   findByShareHash(hash: string) {
     return prisma.invoice.findFirst({
       where: { shareTokenHash: hash, tenant: { deletedAt: null }, entity: { deletedAt: null } },
-      include: { ...include, tenant: { select: { id: true, name: true, timezone: true, terminology: true } } },
+      include: { ...include, tenant: { select: { id: true, name: true, slug: true, nicheKey: true, timezone: true, terminology: true } } },
     });
+  },
+
+  /** Client's accept/decline; only from the given statuses, so two answers can't both win. */
+  async respond(tx: Tx, tenantId: string, id: string, from: InvoiceStatus[], data: Prisma.InvoiceUncheckedUpdateManyInput) {
+    const res = await tx.invoice.updateMany({ where: { id, tenantId, kind: "QUOTE", status: { in: from } }, data });
+    return res.count ? tx.invoice.findFirst({ where: { id, tenantId }, include }) : null;
   },
 
   markViewed(tenantId: string, id: string, now: Date) {

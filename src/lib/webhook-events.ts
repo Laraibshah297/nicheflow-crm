@@ -14,6 +14,8 @@ export const EVENT_DESCRIPTIONS: Record<DomainEvent, string> = {
   "appointment.cancelled": "A booking is cancelled",
   "task.due": "A task is due within the hour",
   "invoice.paid": "An invoice is marked paid",
+  "quote.accepted": "A quote is accepted (by the client on its share page, or marked by staff)",
+  "quote.declined": "A quote is declined (by the client on its share page, or marked by staff)",
 };
 
 export const CORE_EVENTS: readonly DomainEvent[] = DOMAIN_EVENTS;

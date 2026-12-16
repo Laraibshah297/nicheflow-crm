@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  CalendarDays, CheckSquare, FileText, Kanban, LayoutDashboard, ListChecks, Loader2, Plus, Receipt, Search, Settings, User, Users,
+  CalendarDays, CheckSquare, FileText, Kanban, LayoutDashboard, ListChecks, Loader2, Plus, Receipt, Search, Settings, Trash2, User, Users,
   type LucideIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -10,10 +10,10 @@ import { useNiche } from "@/components/providers/niche-provider";
 import { hasRole } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
 import type { SearchHit } from "@/server/services/search.service";
-import { NAV_ITEMS } from "./nav-items";
+import { NAV_ITEMS, type NavItem } from "./nav-items";
 
 const OPEN_EVENT = "nicheflow:open-search";
-const NAV_ICONS: Record<string, LucideIcon> = { LayoutDashboard, Users, Kanban, CalendarDays, ListChecks, Receipt, Settings };
+const NAV_ICONS: Record<NavItem["icon"], LucideIcon> = { LayoutDashboard, Users, Kanban, CalendarDays, ListChecks, Receipt, Trash2, Settings };
 const HIT_ICONS: Record<SearchHit["type"], LucideIcon> = { entity: User, deal: Kanban, invoice: Receipt, quote: FileText, booking: CalendarDays, task: CheckSquare };
 
 type Item = { key: string; group: string; label: string; hint?: string; path: string; icon: LucideIcon };
