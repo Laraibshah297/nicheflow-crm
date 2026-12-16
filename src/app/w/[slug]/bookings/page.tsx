@@ -1,3 +1,5 @@
+import { can } from "@/lib/rbac";
+import { ExportButton } from "@/components/crm/export-button";
 import type { Metadata } from "next";
 import { BookingDrawer } from "@/components/bookings/booking-drawer";
 import { BookingsToolbar } from "@/components/bookings/bookings-toolbar";
@@ -47,11 +49,14 @@ export default async function BookingsPage({ params, searchParams }: Props) {
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <div>
-        <h1 className="text-3xl font-semibold">{t("booking.plural")}</h1>
-        <p className="text-sm text-muted-foreground tabular-nums">
-          {active} {active === 1 ? t("booking.singular", { case: "lower" }) : t("booking.plural", { case: "lower" })} this week · times in {ctx.timezone}
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-semibold">{t("booking.plural")}</h1>
+          <p className="text-sm text-muted-foreground tabular-nums">
+            {active} {active === 1 ? t("booking.singular", { case: "lower" }) : t("booking.plural", { case: "lower" })} this week · times in {ctx.timezone}
+          </p>
+        </div>
+        {can(ctx.role, "records.export") && <ExportButton slug={ctx.slug} resource="bookings" params={{ from: week.weekStart, to: last }} label="Export week" />}
       </div>
       <BookingsToolbar prevWeek={week.prevWeek} nextWeek={week.nextWeek} label={label} isThisWeek={week.days.includes(week.today)} />
       <WeekCalendar

@@ -1,3 +1,5 @@
+import { can } from "@/lib/rbac";
+import { ExportButton } from "@/components/crm/export-button";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EntityDrawer } from "@/components/crm/entity-drawer";
@@ -45,7 +47,7 @@ export default async function EntitiesPage({ params, searchParams }: Props) {
 
   return (
     <div className="grid gap-6">
-      <div className="flex items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold">{t("entity.plural")}</h1>
           <p className="text-sm text-muted-foreground tabular-nums">
@@ -53,6 +55,7 @@ export default async function EntitiesPage({ params, searchParams }: Props) {
             {filtered && " match"}
           </p>
         </div>
+        {can(ctx.role, "records.export") && list.total > 0 && <ExportButton slug={ctx.slug} resource="entities" params={sp} />}
       </div>
 
       <RecordsToolbar target="ENTITY" tags={tags} />

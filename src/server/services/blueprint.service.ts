@@ -1,12 +1,18 @@
 import { allDayInstant } from "@/lib/tasks";
 import { addDaysIso, todayIn, zonedToUtc } from "@/lib/time";
 import type { Prisma } from "@prisma/client";
-import { getBlueprint } from "@/config/niches";
+import { getBlueprint, nicheList } from "@/config/niches";
 import { addDays, resolveDemoData } from "@/lib/demo-values";
 import { validateBlueprint } from "@/lib/validation/blueprint";
+import { can, ForbiddenError } from "@/lib/rbac";
+import { automationRepository } from "@/server/repositories/automation.repository";
+import { configRepository } from "@/server/repositories/config.repository";
 import { provisioningRepository as repo } from "@/server/repositories/provisioning.repository";
 import type { Tx } from "@/server/repositories/transaction";
-import type { NicheBlueprint } from "@/types/blueprint";
+import type { ServiceContext } from "@/types/context";
+import type {
+  AutomationBlueprint, FieldBlueprint, FieldValidation, KpiBlueprint, KpiFormat, NicheBlueprint, Terminology,
+} from "@/types/blueprint";
 
 export interface ProvisionOptions {
   /** Seed sample records (the onboarding "Load demo data" toggle). */
@@ -43,6 +49,75 @@ export function assertValidBlueprint(bp: unknown): asserts bp is NicheBlueprint 
  */
 export const BlueprintService = {
   get: getBlueprint,
+
+  /**
+   * The workspace's live configuration as an importable blueprint (Settings → General → Export).
+   * No records, members or secrets: terminology, pipelines, fields, KPIs, automations and resources.
+   * KPIs/automations whose references no longer resolve (e.g. an archived field) are left out.
+   */
+  async exportFromTenant(ctx: ServiceContext & { name: string; currency: string }): Promise<{ blueprint: NicheBlueprint; omitted: string[] }> {
+    if (!can(ctx.role, "settings.general")) throw new ForbiddenError();
+    const [pipelines, fields, kpis, automations, bookingResources] = await Promise.all([
+      configRepository.pipelinesWithStages(ctx.tenantId),
+      configRepository.fieldDefinitions(ctx.tenantId),
+      configRepository.kpiDefinitions(ctx.tenantId),
+      automationRepository.list(ctx.tenantId),
+      configRepository.bookingResources(ctx.tenantId),
+    ]);
+    const opt = <T>(v: T | null | undefined) => (v === null ? undefined : v);
+    const bp: NicheBlueprint = {
+      key: "custom",
+      version: 1,
+      name: ctx.name.slice(0, 60),
+      tagline: "Exported workspace configuration",
+      description: `Exported from the ${ctx.name} workspace.`.slice(0, 300),
+      icon: "Sparkles",
+      defaultCurrency: ctx.currency,
+      terminology: ctx.terminology as Terminology,
+      pipelines: pipelines.map((p) => ({
+        key: p.key,
+        name: p.name,
+        isDefault: p.isDefault,
+        stages: p.stages.map((s) => ({ key: s.key, name: s.name, probability: s.probability, color: s.color, ...(s.isWon ? { isWon: true } : {}), ...(s.isLost ? { isLost: true } : {}) })),
+      })),
+      fields: fields.map((f): FieldBlueprint => ({
+        key: f.key,
+        label: f.label,
+        type: f.type as FieldBlueprint["type"],
+        target: f.target,
+        ...(f.required ? { required: true } : {}),
+        ...(Array.isArray(f.options) && f.options.length ? { options: f.options as string[] } : {}),
+        ...(f.validation && typeof f.validation === "object" && Object.keys(f.validation).length ? { validation: f.validation as FieldValidation } : {}),
+        placeholder: opt(f.placeholder),
+        helpText: opt(f.helpText),
+        section: opt(f.section),
+        showOnCard: f.showOnCard,
+        filterable: f.filterable,
+      })),
+      kpis: kpis.slice(0, 12).map((k): KpiBlueprint => ({ key: k.key, label: k.label, metric: k.metric as never, format: k.format as KpiFormat, icon: opt(k.icon) })),
+      automations: automations.map((a): AutomationBlueprint => ({ key: a.key, name: a.name, trigger: a.trigger as never, action: a.action as never })),
+      bookingResources,
+      demo: { entities: [] },
+    };
+    if (!bp.pipelines.some((p) => p.isDefault) && bp.pipelines[0]) bp.pipelines[0].isDefault = true;
+
+    const omitted: string[] = [];
+    const errors = validateBlueprint(JSON.parse(JSON.stringify(bp)));
+    const bad = (prefix: string) => new Set(errors.filter((e) => e.startsWith(prefix)).map((e) => e.slice(prefix.length).split(":")[0]));
+    const badKpis = bad("kpi ");
+    const badAutomations = bad("automation ");
+    for (const k of bp.kpis) if (badKpis.has(k.key)) omitted.push(`KPI “${k.label}”`);
+    for (const a of bp.automations) if (badAutomations.has(a.key)) omitted.push(`automation “${a.name}”`);
+    bp.kpis = bp.kpis.filter((k) => !badKpis.has(k.key));
+    bp.automations = bp.automations.filter((a) => !badAutomations.has(a.key));
+    return { blueprint: JSON.parse(JSON.stringify(bp)) as NicheBlueprint, omitted };
+  },
+
+  /** A copy of a built-in niche for the Custom Niche Builder; unknown keys give the blank Custom niche. */
+  template(key: string): NicheBlueprint {
+    const known = nicheList().some((b) => b.key === key);
+    return structuredClone(getBlueprint(known ? key : "custom"));
+  },
 
   async provision(tx: Tx, tenantId: string, bp: NicheBlueprint, opts: ProvisionOptions): Promise<ProvisionSummary> {
     assertValidBlueprint(bp);
@@ -163,6 +238,7 @@ async function seedDemo(
       phone: e.phone,
       tags: e.tags ?? [],
       source: e.source ?? "demo",
+      isDemo: true,
       ownerId,
       customData: json(resolveDemoData(e.customData, now)),
       createdAt: entityCreatedAt,

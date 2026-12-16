@@ -108,3 +108,4 @@ export const taskRepository = {
     });
   },
 };
+export { scopeWhere as taskScopeWhere };

@@ -74,9 +74,13 @@ pre-built.
 
 ### Custom Niche Builder
 Step-by-step: (a) start from blank or clone an existing niche, (b) rename terminology,
-(c) define stages (drag to reorder, mark won/lost), (d) add fields (type, required, options),
+(c) define stages (reorder with up/down, mark won/lost), (d) add fields (type, required, options),
 (e) pick KPIs from a catalogue. Saved as a `CUSTOM` blueprint on the tenant; can be exported as
-JSON and re-imported to another workspace.
+JSON and re-imported to another workspace. *(Built in Phase 8: the builder replaces the preview
+step for "Custom"; any workspace can download its config from Settings → General.)*
+
+Dental and medical workspaces show a notice on the dashboard and record form: NicheFlow is a CRM,
+not a certified EHR/EMR — clinical notes belong in the practice's clinical system.
 
 ## 7. User stories (MVP)
 

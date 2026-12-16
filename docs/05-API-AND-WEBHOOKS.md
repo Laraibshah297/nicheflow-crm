@@ -166,6 +166,12 @@ export const webhookEndpointSchema = z.object({
 | `redeliverWebhookAction` | ADMIN | `deliveryId` | void (new PENDING row, same event id) |
 | `upsertAutomationAction` | ADMIN | `automationInputSchema` (≤50) | `{ id, key }` |
 | `setAutomationEnabledAction` / `deleteAutomationAction` | ADMIN | id (+ enabled) | void |
+| `nicheTemplateAction` | (authed) | niche key | blueprint JSON to start the Custom builder from |
+| `clearDemoDataAction` | ADMIN | slug | counts of removed sample records — deletes `isDemo` records (cascade) |
+| `deleteWorkspaceAction` | OWNER | `(slug, confirm)` — `confirm` must equal the slug | `{ purgeAfter }` — soft delete, purged after 30 days |
+
+`createWorkspaceAction` also takes `customBlueprint` when `nicheKey` is `custom`; it is validated
+server-side with `validateBlueprint`.
 
 **Invite flow.** Admin creates a link (`/invite/<token>`), shown on Members and copyable until it is
 accepted or expires (no email sending yet). The public invite page shows the workspace and role;
@@ -178,11 +184,19 @@ then lands on Settings → Members.
 while the secret is still the `replace-me` placeholder):
 `GET|POST /api/cron/webhooks` (every minute) → queue `task.due` events, then the dispatcher (up to
 8 batches); `GET|POST /api/cron/daily` → mark SENT invoices past their due date OVERDUE (tenant
-calendar), `date_field_due` automations, purge idempotency records older than 24 h, then a dispatch.
+calendar), `date_field_due` automations, purge idempotency records older than 24 h, hard-delete
+workspaces and records soft-deleted more than 30 days ago (`purged` in the response), then a dispatch.
 
 Internal (session-authenticated, not part of the public API): `GET /api/w/:slug/board` returns
 the Kanban DTO for `?pipeline`, `?q`, `?owner=me`, `?f.<key>` — the board's TanStack Query refetch
-source. 401 when signed out, 404 for non-members.
+source. 401 when signed out, 404 for non-members. Also session-authenticated:
+
+| Route | Who | Returns |
+| --- | --- | --- |
+| `GET /api/w/:slug/export/:resource` | MANAGER+ | CSV stream; `resource` = `entities\|deals\|bookings\|tasks\|invoices\|quotes`, same query params as the page (`q`, `tag`, `owner`, `f.<key>`, `pipeline`, `status`, `view`, `assignee`, `from`/`to` for bookings). 403 for staff |
+| `GET /api/w/:slug/search?q=` | STAFF+ | `{ query, hits: { type, id, title, subtitle, path }[] }` (≥ 2 chars, ≤ 5 per type) |
+| `GET /api/w/:slug/blueprint` | ADMIN+ | `<slug>.nicheflow.json`; `X-NicheFlow-Omitted` lists KPIs/automations left out |
+| `GET /api/w/:slug/data-export` | OWNER | full workspace JSON (`format: "nicheflow.workspace-export"`) |
 
 Move semantics: same stage = reorder only (no activity/event). New stage = `STAGE_CHANGE` activity,
 `stage_change` audit row, `stage.changed`, plus `deal.won` / `deal.lost` when entering an
@@ -202,7 +216,7 @@ Route handlers in `src/app/api/v1/**` wrap `apiRoute()` (`src/server/api/http.ts
 | `GET /pipelines` | pipelines with stage keys, probabilities, won/lost flags |
 | `GET /entities` · `POST /entities` | list (see filters above) · create (`{ name, kind?, email?, phone?, tags?, ownerId?, customData }`, fires `entity.created`) |
 | `GET /entities/:id` · `PATCH /entities/:id` | PATCH is partial: omitted fields keep their value, `customData` merges per key |
-| `GET /deals` · `POST /deals` | filter `pipeline`, `stage` (keys), `status=OPEN\|WON\|LOST`, `entityId`, `owner=me`, `custom[...]`; create with `stageId` or `pipelineKey` + `stageKey` (default pipeline / first stage) |
+| `GET /deals` · `POST /deals` | items include `stage { id, key, name, color }`; filter `pipeline`, `stage` (keys), `status=OPEN\|WON\|LOST`, `entityId`, `owner=me`, `custom[...]`; create with `stageId` or `pipelineKey` + `stageKey` (default pipeline / first stage) |
 | `GET /deals/:id` · `PATCH /deals/:id` | partial; `stageKey` moves the deal with the same activity/audit/events as a board move |
 | `POST /activities` | `{ type: NOTE\|CALL\|EMAIL\|MEETING, body, entityId?, dealId? }` |
 | `GET /bookings?from=&to=&entityId=` · `POST /bookings` | range ≤ 62 days (default next 7); create with `date`, `startTime`, `durationMinutes`, `resource?`, `assigneeId?` |

@@ -137,9 +137,10 @@ export const BookingService = {
   },
 
   /** Plain range for the REST API (max 62 days). */
-  async range(ctx: ServiceContext, p: { from: Date; to: Date; entityId?: string }) {
-    if (!(p.to > p.from) || p.to.getTime() - p.from.getTime() > 62 * 86_400_000) throw new ValidationError("Range must be positive and at most 62 days.");
-    const rows = await bookingRepository.range(ctx.tenantId, { ...p, scope: await ownerScope(ctx), limit: 1000 });
+  async range(ctx: ServiceContext, p: { from: Date; to: Date; entityId?: string }, o: { maxDays?: number; limit?: number } = {}) {
+    const maxDays = o.maxDays ?? 62;
+    if (!(p.to > p.from) || p.to.getTime() - p.from.getTime() > maxDays * 86_400_000) throw new ValidationError(`Range must be positive and at most ${maxDays} days.`);
+    const rows = await bookingRepository.range(ctx.tenantId, { ...p, scope: await ownerScope(ctx), limit: o.limit ?? 1000 });
     return rows.map((b) => view(b, tz(ctx)));
   },
 

@@ -32,7 +32,7 @@ const entityPayload = (e: { id: string; name: string; kind: string; email: strin
 
 export const EntityService = {
   /** List with search, tag, owner and custom-field filters (URL params `f.<key>[.gte|.lte]`). */
-  async list(ctx: ServiceContext, params: Record<string, string | string[] | undefined>, opts: { limit?: number } = {}) {
+  async list(ctx: ServiceContext, params: Record<string, string | string[] | undefined>, opts: { limit?: number; withTotal?: boolean } = {}) {
     const one = (k: string) => (Array.isArray(params[k]) ? params[k]?.[0] : params[k]) as string | undefined;
     const [defs, scope] = await Promise.all([entityDefs(ctx.tenantId), ownerScope(ctx)]);
     const filters = parseCustomFilters(params, defs);
@@ -43,6 +43,7 @@ export const EntityService = {
       filters,
       cursor: one("cursor"),
       limit: opts.limit ?? ENTITY_PAGE_SIZE,
+      withTotal: opts.withTotal,
     });
     return {
       total: page.total,

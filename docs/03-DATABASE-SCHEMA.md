@@ -60,7 +60,7 @@ Conventions: `id` = `cuid()` text; `createdAt`/`updatedAt` on everything; tables
 ### CRM records
 | Model      | Key columns |
 | ---------- | ----------- |
-| `Entity`   | tenantId, kind (`PERSON/ORGANIZATION`), name, email, phone, ownerId?, tags text[], source, customData JSONB, deletedAt |
+| `Entity`   | tenantId, kind (`PERSON/ORGANIZATION`), name, email, phone, ownerId?, tags text[], source, isDemo (sample record from onboarding; index(tenantId,isDemo)), customData JSONB, deletedAt |
 | `Deal`     | tenantId, pipelineId, stageId, entityId, title, value Decimal(14,2), status (`OPEN/WON/LOST`), position float, ownerId?, expectedCloseAt, closedAt, customData JSONB, deletedAt |
 | `Booking`  | tenantId, entityId, dealId?, title, startsAt, endsAt, resource, status (`SCHEDULED/CONFIRMED/COMPLETED/CANCELLED/NO_SHOW`), assigneeId?, customData JSONB, deletedAt |
 | `Activity` | tenantId, type (`NOTE/CALL/EMAIL/MEETING/STAGE_CHANGE/SYSTEM`), entityId?, dealId?, authorId?, body, meta JSONB, occurredAt |
@@ -125,8 +125,9 @@ Rules:
 ## 5. Soft deletes
 
 `Entity`, `Deal`, `Booking`, `Tenant` carry `deletedAt`. Repositories add `deletedAt: null` by
-default; a "Trash" view (Admin+) can restore within 30 days; a nightly job hard-deletes older
-rows. Unique constraints that must ignore deleted rows use partial indexes (V2).
+default. `/api/cron/daily` hard-deletes rows soft-deleted more than 30 days ago (a "Trash"
+restore view is V2). A soft-deleted `Tenant` (owner deleted the workspace) is unreachable at once
+and purged with all its data, via cascades, after the same 30 days. Unique constraints that must ignore deleted rows use partial indexes (V2).
 
 ## 6. Audit logging
 

@@ -60,7 +60,7 @@ A `staff@nicheflow.dev` user is `STAFF` in `smile-dental` and `torque-garage` fo
 2. Build command: `prisma migrate deploy && next build`.
 3. Vercel Cron: `* * * * *` → `/api/cron/webhooks` (queues `task.due`, then dispatches),
    `0 3 * * *` → `/api/cron/daily` (overdue invoices, date-field automations, idempotency-key
-   purge; soft-delete purge is not built yet). The `task.due` sweep only fires within the
+   purge, 30-day hard delete of soft-deleted workspaces and records). The `task.due` sweep only fires within the
    1-minute window if the webhooks cron really runs every minute. Vercel sends
    `Authorization: Bearer $CRON_SECRET` automatically when `CRON_SECRET` is set. Any other
    scheduler: `curl -H "Authorization: Bearer $CRON_SECRET" https://app/api/cron/webhooks`.
@@ -102,5 +102,9 @@ before the suite.
 - [ ] Cross-tenant: changing slug in URL to a workspace you're not a member of → 404
 - [ ] REST: `GET /api/v1/me` with a fresh key; replayed POST returns `Idempotent-Replayed`
 - [ ] Webhook test payload received in n8n; signature verifies; redeliver works
+- [ ] CSV export opens in Excel/Sheets with accents intact; staff get 403
+- [ ] ⌘K search finds a record, deal and invoice number; Enter opens the drawer
+- [ ] Custom niche: build → workspace created → "Export niche JSON" re-imports cleanly
+- [ ] Delete workspace (throwaway) → members get 404; data export downloads first
 - [ ] Light and dark mode visually checked on dashboard, board, drawer
 - [ ] Docs in `/docs` updated for any schema/API/blueprint change

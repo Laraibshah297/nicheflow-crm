@@ -415,6 +415,8 @@ model Entity {
   tags       String[]    @default([])
   source     String?
   customData Json        @default("{}")
+  /// Sample record from onboarding; "Clear sample data" deletes these (and everything linked to them)
+  isDemo     Boolean     @default(false)
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
   deletedAt  DateTime?
@@ -429,6 +431,7 @@ model Entity {
   @@index([tenantId, deletedAt, createdAt(sort: Desc)])
   @@index([tenantId, email])
   @@index([tenantId, phone])
+  @@index([tenantId, isDemo])
   @@index([customData(ops: JsonbPathOps)], type: Gin)
   @@map("entities")
 }

@@ -1,3 +1,4 @@
+import { ExportButton } from "@/components/crm/export-button";
 import type { Metadata } from "next";
 import { TaskDrawer } from "@/components/tasks/task-drawer";
 import { TaskList } from "@/components/tasks/task-list";
@@ -41,14 +42,17 @@ export default async function TasksPage({ params, searchParams }: Props) {
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <div>
-        <h1 className="text-3xl font-semibold">{t("task.plural")}</h1>
-        <p className="text-sm text-muted-foreground tabular-nums">
-          {list.status === "open"
-            ? `${list.total} open ${list.total === 1 ? t("task.singular", { case: "lower" }) : plural}${list.overdue ? ` · ${list.overdue} overdue` : ""}`
-            : `${list.total} recently completed`}
-          {" · "}times in {ctx.timezone}
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-semibold">{t("task.plural")}</h1>
+          <p className="text-sm text-muted-foreground tabular-nums">
+            {list.status === "open"
+              ? `${list.total} open ${list.total === 1 ? t("task.singular", { case: "lower" }) : plural}${list.overdue ? ` · ${list.overdue} overdue` : ""}`
+              : `${list.total} recently completed`}
+            {" · "}times in {ctx.timezone}
+          </p>
+        </div>
+        {can(ctx.role, "records.export") && list.total > 0 && <ExportButton slug={ctx.slug} resource="tasks" params={{ view: list.status, assignee: list.assignee }} />}
       </div>
       <TasksToolbar view={list.status} assignee={list.assignee} canSeeOthers />
       <TaskList groups={list.groups} hrefFor={hrefFor} showAssignee={list.assignee !== "me"} />

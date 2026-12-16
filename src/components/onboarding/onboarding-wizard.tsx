@@ -10,11 +10,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { buildBlueprint, draftFromBlueprint } from "@/lib/custom-builder";
 import { cn, slugify } from "@/lib/utils";
 import { ONBOARDING_INVITE_ROLES, onboardingInvitesSchema } from "@/lib/validation/settings";
 import { COUNTRIES, CURRENCIES, createWorkspaceSchema, type CreateWorkspaceInput } from "@/lib/validation/workspace";
 import { createWorkspaceAction } from "@/server/actions/workspace.actions";
-import type { FieldType, NicheKey } from "@/types/blueprint";
+import type { FieldType, NicheBlueprint, NicheKey } from "@/types/blueprint";
+import { CustomNicheBuilder, type BuilderState } from "./custom-niche-builder";
 
 export type NicheOption = {
   key: NicheKey;
@@ -77,7 +79,7 @@ const workspaceResolver: Resolver<FormValues> = (values) => {
   return { values: {}, errors };
 };
 
-export function OnboardingWizard({ niches }: { niches: NicheOption[] }) {
+export function OnboardingWizard({ niches, customTemplate }: { niches: NicheOption[]; customTemplate: NicheBlueprint }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [pending, startTransition] = useTransition();
@@ -85,6 +87,8 @@ export function OnboardingWizard({ niches }: { niches: NicheOption[] }) {
   const [invites, setInvites] = useState<InviteRow[]>([{ email: "", role: "STAFF" }]);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const filledInvites = invites.filter((r) => r.email.trim() !== "");
+  const [custom, setCustom] = useState<BuilderState>(() => ({ base: customTemplate, draft: draftFromBlueprint(customTemplate) }));
+  const [customError, setCustomError] = useState<string | null>(null);
   const slugTouched = useRef(false);
   const currencyTouched = useRef(false);
 
@@ -96,6 +100,8 @@ export function OnboardingWizard({ niches }: { niches: NicheOption[] }) {
   const { register, setValue, trigger, formState, control } = form;
   const [name, nicheKey, demoData] = useWatch({ control, name: ["name", "nicheKey", "demoData"] });
   const niche = useMemo(() => niches.find((n) => n.key === nicheKey), [niches, nicheKey]);
+  const isCustom = nicheKey === "custom";
+  const customBuild = useMemo(() => (isCustom ? buildBlueprint(custom.draft, custom.base) : null), [isCustom, custom]);
   const timezone = useWatch({ control, name: "timezone" });
   const timezones = useMemo(() => {
     let list: string[] = [];
@@ -118,7 +124,13 @@ export function OnboardingWizard({ niches }: { niches: NicheOption[] }) {
   }, [niche, setValue]);
 
   async function next() {
-    if (await trigger(STEP_FIELDS[step])) setStep((s) => Math.min(s + 1, STEPS.length - 1));
+    if (!(await trigger(STEP_FIELDS[step]))) return;
+    if (step === 2 && customBuild && customBuild.errors.length) {
+      setCustomError("Fix the problems listed above to continue.");
+      return;
+    }
+    setCustomError(null);
+    setStep((s) => Math.min(s + 1, STEPS.length - 1));
   }
 
   function updateInvite(i: number, patch: Partial<InviteRow>) {
@@ -142,6 +154,7 @@ export function OnboardingWizard({ niches }: { niches: NicheOption[] }) {
       timezone: v.timezone,
       country: v.country || undefined,
       demoData: v.demoData,
+      ...(customBuild ? { customBlueprint: customBuild.blueprint } : {}),
     };
     startTransition(async () => {
       const res = await createWorkspaceAction(payload, parsed.data);
@@ -177,7 +190,7 @@ export function OnboardingWizard({ niches }: { niches: NicheOption[] }) {
             >
               {i < step ? <Check className="size-3.5" /> : i + 1}
             </span>
-            <span className={cn(i === step ? "font-medium" : "text-muted-foreground")}>{label}</span>
+            <span className={cn(i === step ? "font-medium" : "text-muted-foreground")}>{i === 2 && isCustom ? "Build" : label}</span>
             {i < STEPS.length - 1 && <span aria-hidden className="h-px w-8 bg-border sm:w-16" />}
           </li>
         ))}
@@ -263,7 +276,27 @@ export function OnboardingWizard({ niches }: { niches: NicheOption[] }) {
         </section>
       )}
 
-      {step === 2 && niche && (
+      {step === 2 && niche && isCustom && customBuild && (
+        <section className="grid gap-5">
+          <div>
+            <h1 className="text-3xl font-semibold">Build your niche</h1>
+            <p className="mt-1 text-muted-foreground">Start blank, from an industry, or from a JSON file. Everything stays editable later in Settings.</p>
+          </div>
+          <CustomNicheBuilder value={custom} onChange={(v) => { setCustom(v); setCustomError(null); }} niches={niches.map((n) => ({ key: n.key, name: n.name }))} />
+          {customBuild.blueprint.demo.entities.length > 0 && (
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-4">
+              <input type="checkbox" className="mt-1 size-4 accent-[var(--primary)]" {...register("demoData")} />
+              <span>
+                <span className="block font-medium">Load sample {custom.draft.terminology.entity.plural.toLowerCase()}</span>
+                <span className="text-sm text-muted-foreground">{customBuild.blueprint.demo.entities.length} example records so you can explore right away.</span>
+              </span>
+            </label>
+          )}
+          {customError && <p role="alert" className="text-sm text-destructive">{customError}</p>}
+        </section>
+      )}
+
+      {step === 2 && niche && !isCustom && (
         <section className="grid gap-5">
           <div>
             <h1 className="text-3xl font-semibold">Here&apos;s your {niche.name} workspace</h1>

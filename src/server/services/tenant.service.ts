@@ -4,7 +4,9 @@ import { tenantRepository } from "@/server/repositories/tenant.repository";
 import { withTransaction } from "@/server/repositories/transaction";
 import { createWorkspaceSchema, type CreateWorkspaceInput } from "@/lib/validation/workspace";
 import type { NicheBlueprint } from "@/types/blueprint";
-import { BlueprintService, assertValidBlueprint } from "./blueprint.service";
+import { validateBlueprint } from "@/lib/validation/blueprint";
+import { BlueprintService } from "./blueprint.service";
+import { ValidationError } from "./errors";
 
 export const TenantService = {
   /** Find a free slug based on `base` (`acme`, `acme-2`, …). */
@@ -26,8 +28,10 @@ export const TenantService = {
 
     let blueprint: NicheBlueprint = getBlueprint(input.nicheKey);
     if (input.nicheKey === "custom" && input.customBlueprint) {
-      assertValidBlueprint(input.customBlueprint);
-      blueprint = { ...input.customBlueprint, key: "custom" };
+      const candidate = { ...(input.customBlueprint as object), key: "custom" };
+      const problems = validateBlueprint(candidate);
+      if (problems.length) throw new ValidationError(`The custom niche is invalid: ${problems.slice(0, 3).join("; ")}`);
+      blueprint = candidate as NicheBlueprint;
     }
 
     const slug = input.slug ?? (await this.availableSlug(input.name));

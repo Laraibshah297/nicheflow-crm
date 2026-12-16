@@ -297,6 +297,36 @@ idempotency records older than 24 h.
   once into a draft invoice. `/print/[slug]/invoices/[id]` renders outside the app shell, always
   light, for the browser's print-to-PDF.
 
+## 6b. Exports, search and workspace data (Phase 8)
+
+- **CSV exports.** `ExportService.prepare(ctx, resource, params)` checks `records.export`
+  (MANAGER+) and validates params before the response starts; `rows()` is an async generator over
+  the same service list/page calls the screens use (so `ownerScope` and filters apply), paged 500
+  at a time and streamed through a `ReadableStream` pull. UTF-8 BOM for Excel, CRLF rows, cells
+  starting with `= + - @` tab or CR get a leading `'` (formula injection) unless they are plain
+  numbers. Capped at 50 000 rows (a final line says so); bookings need a range ≤ 366 days. Each
+  export writes an `export` audit row with filters and row count.
+- **Global search.** `SearchService.global` runs five small tenant-scoped queries in parallel
+  (records by name/email/phone, deals by title or record, invoices/quotes by number or record,
+  bookings, tasks — staff visibility applied to each) and returns typed hits with a deep link
+  (`?open=<id>`). The ⌘K / Ctrl+K palette debounces 180 ms, aborts stale requests, and also
+  lists "Go to" and "Create" commands.
+- **Custom Niche Builder.** The client edits a `BuilderDraft` (`src/lib/custom-builder.ts`);
+  `buildBlueprint(draft, base)` derives stable keys, recolours stages, keeps the base template's
+  other pipelines and field extras, drops KPIs/automations that reference removed stages or
+  fields, and validates with `validateBlueprint`. The server validates again
+  (`TenantService.createWorkspace`) — the client result is never trusted.
+  `BlueprintService.exportFromTenant` rebuilds a blueprint from the tenant's DB config for the
+  JSON download; the same parser (`parseImportedBlueprint`) reads it back.
+- **Sample data.** Demo records are flagged `Entity.isDemo`; "Clear sample data" (ADMIN+) deletes
+  them and cascades to their deals, bookings, tasks and invoices.
+- **Workspace deletion & retention.** Owner-only, confirmed by typing the slug: sets
+  `Tenant.deletedAt`, revokes API keys, disables webhooks, drops pending invites. Members lose
+  access at once (membership lookups ignore deleted tenants). `/api/cron/daily` hard-deletes
+  tenants, and entities/deals/bookings, soft-deleted more than 30 days ago
+  (`WorkspaceAdminService.RETENTION_DAYS`). Owners can first download everything as one JSON
+  document (`workspace.export`), streamed page by page; secrets and password hashes are excluded.
+
 ## 7. Auth
 
 Auth.js v5, JWT strategy (edge-friendly middleware), Prisma adapter for users/accounts.

@@ -171,8 +171,20 @@ src/
   `/print/[slug]/invoices/[id]`, OVERDUE via `/api/cron/daily`, `invoice.paid`). REST API v1
   (`src/app/api/v1/**` → `apiRoute()` → `RestService`): keys in Settings → API (ADMIN+), acting as
   their creator; rate limit, `Idempotency-Key`, RFC 7807 errors — see `docs/05`.
-- **Next:** reports/exports (CSV), global search, notifications/email (task reminders, invoice
-  sending), soft-delete purge, shared rate-limit store, Playwright suite in CI.
+- **Phase 8 (done):** CSV exports (`ExportService`, streamed from `/api/w/[slug]/export/[resource]`
+  for entities, deals, bookings, tasks, invoices, quotes; `records.export` = MANAGER+, current
+  filters honoured, BOM + formula-injection guard in `src/lib/csv.ts`, 50k row cap, `export` audit
+  row). Global ⌘K palette (`components/workspace/command-palette.tsx`, `SearchService` →
+  `/api/w/[slug]/search`, respects `ownerScope`). Deals list view (`/pipeline?view=list`, status
+  chips, totals, cursor pages). Custom Niche Builder in onboarding (`src/lib/custom-builder.ts`
+  draft → `buildBlueprint`, prunes broken KPIs/automations; JSON import/export; Settings → General
+  "Export niche JSON" via `/api/w/[slug]/blueprint`). Sample data: `Entity.isDemo`, dashboard
+  banner + Settings "Clear sample data" (ADMIN+). Owner controls: full JSON export
+  (`/api/w/[slug]/data-export`, `workspace.export`), delete workspace (type slug; soft delete,
+  keys revoked, webhooks disabled) purged after 30 days by `/api/cron/daily`. Dental/medical show
+  a "not a certified EHR" notice (`CLINICAL_NICHES`).
+- **Next:** notifications/email (task reminders, invoice sending), CSV import, shared rate-limit
+  store, Playwright suite in CI, billing.
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`

@@ -89,3 +89,4 @@ export const bookingRepository = {
     return count > 0;
   },
 };
+export { scopeWhere as bookingScopeWhere };

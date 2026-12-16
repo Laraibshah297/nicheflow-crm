@@ -114,21 +114,28 @@ async function assertMember(tx: Tx, ctx: ServiceContext, membershipId: string | 
   }
 }
 
+/** List/REST/CSV filters from URL params: pipeline, stage, status, entityId, owner=me, q, f.<key>. */
+async function pageFilters(ctx: ServiceContext, params: Params) {
+  const [defs, scope] = await Promise.all([dealDefs(ctx.tenantId), ownerScope(ctx)]);
+  const status = one(params, "status");
+  return {
+    pipelineKey: one(params, "pipeline")?.slice(0, 60),
+    stageKey: one(params, "stage")?.slice(0, 60),
+    status: status === "OPEN" || status === "WON" || status === "LOST" ? (status as "OPEN" | "WON" | "LOST") : undefined,
+    entityId: one(params, "entityId")?.slice(0, 40),
+    ownerId: scope ?? (one(params, "owner") === "me" ? ctx.membershipId : undefined),
+    q: one(params, "q")?.slice(0, 100),
+    filters: parseCustomFilters(params, defs),
+  };
+}
+
+/** Rows per page in the deals list view. */
+export const DEAL_LIST_PAGE = 50;
+
 export const DealService = {
   /** REST list: `pipeline`, `stage` (keys), `status`, `entityId`, `f.<key>[.op]` custom filters. */
   async page(ctx: ServiceContext, params: Params, p: { cursor?: string; limit: number }) {
-    const [defs, scope] = await Promise.all([dealDefs(ctx.tenantId), ownerScope(ctx)]);
-    const status = one(params, "status");
-    const rows = await dealRepository.page(ctx.tenantId, {
-      pipelineKey: one(params, "pipeline")?.slice(0, 60),
-      stageKey: one(params, "stage")?.slice(0, 60),
-      status: status === "OPEN" || status === "WON" || status === "LOST" ? status : undefined,
-      entityId: one(params, "entityId")?.slice(0, 40),
-      ownerId: scope ?? (one(params, "owner") === "me" ? ctx.membershipId : undefined),
-      filters: parseCustomFilters(params, defs),
-      cursor: p.cursor,
-      limit: p.limit + 1,
-    });
+    const rows = await dealRepository.page(ctx.tenantId, { ...(await pageFilters(ctx, params)), cursor: p.cursor, limit: p.limit + 1 });
     const page = rows.slice(0, p.limit);
     return {
       items: page.map((d) => ({
@@ -139,6 +146,27 @@ export const DealService = {
       })),
       nextCursor: rows.length > p.limit ? (page[page.length - 1]?.id ?? null) : null,
     };
+  },
+
+  /** List view for one pipeline (`?pipeline`, default otherwise): a cursor page + totals of the whole filtered set. */
+  async listView(ctx: ServiceContext, params: Params) {
+    const pipeline = await pipelineRepository.findForBoard(ctx.tenantId, one(params, "pipeline")?.slice(0, 60));
+    if (!pipeline) return null;
+    const scoped = { ...params, pipeline: pipeline.key };
+    const [page, totals] = await Promise.all([
+      DealService.page(ctx, scoped, { cursor: one(params, "cursor")?.slice(0, 40), limit: DEAL_LIST_PAGE }),
+      DealService.pageTotals(ctx, scoped),
+    ]);
+    return {
+      pipeline: { id: pipeline.id, key: pipeline.key, name: pipeline.name, firstStageId: pipeline.stages[0]?.id },
+      ...page,
+      totals,
+    };
+  },
+
+  /** Count + value of the filtered list (list view header). */
+  async pageTotals(ctx: ServiceContext, params: Params) {
+    return dealRepository.pageTotals(ctx.tenantId, await pageFilters(ctx, params));
   },
 
   /** Stage id from stable keys: `stageKey` within `pipelineKey` (default pipeline when omitted; first stage when no stageKey). */

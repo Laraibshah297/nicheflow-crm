@@ -5,6 +5,7 @@ import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import { Logo } from "@/components/ui/logo";
 import { nicheList } from "@/config/niches";
 import { requireUser } from "@/server/auth/context";
+import { BlueprintService } from "@/server/services/blueprint.service";
 import { WorkspaceService } from "@/server/services/workspace.service";
 
 export const metadata: Metadata = { title: "Set up your workspace" };
@@ -41,7 +42,7 @@ export default async function OnboardingPage() {
           <Link href="/app" className="text-sm text-muted-foreground hover:text-foreground">Back to my workspaces</Link>
         )}
       </header>
-      <OnboardingWizard niches={niches} />
+      <OnboardingWizard niches={niches} customTemplate={BlueprintService.template("custom")} />
     </main>
   );
 }

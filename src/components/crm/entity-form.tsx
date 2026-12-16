@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { CLINICAL_NICHES, CLINICAL_NOTICE } from "@/lib/constants";
 import { can } from "@/lib/rbac";
 import { buildEntityFormSchema, type EntityInput } from "@/lib/validation/records";
 import { createEntityAction, updateEntityAction } from "@/server/actions/record.actions";
@@ -48,7 +49,7 @@ export function EntityForm({
   onSaved: (id: string) => void;
   onCancel: () => void;
 }) {
-  const { t, workspace, config, fieldsFor, role } = useNiche();
+  const { t, workspace, config, fieldsFor, role, niche } = useNiche();
   const fields = fieldsFor("ENTITY");
   const [pending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
@@ -147,6 +148,7 @@ export function EntityForm({
           </div>
         )}
 
+        {CLINICAL_NICHES.includes(niche) && <p className="text-xs text-muted-foreground" data-clinical-notice>{CLINICAL_NOTICE}</p>}
         {formError && (
           <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{formError}</p>
         )}

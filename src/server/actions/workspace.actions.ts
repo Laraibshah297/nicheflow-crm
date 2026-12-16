@@ -7,7 +7,8 @@ import { requireTenantForAction, requireUserForAction } from "@/server/auth/cont
 import { onboardingInvitesSchema } from "@/lib/validation/settings";
 import { MemberService } from "@/server/services/member.service";
 import { TenantService, createWorkspaceSchema } from "@/server/services/tenant.service";
-import type { NicheKey, Terminology } from "@/types/blueprint";
+import { BlueprintService } from "@/server/services/blueprint.service";
+import type { NicheBlueprint, NicheKey, Terminology } from "@/types/blueprint";
 import { toActionError } from "./_result";
 
 async function rememberWorkspace(slug: string) {
@@ -75,6 +76,16 @@ export async function switchWorkspaceAction(slug: string): Promise<ActionResult<
     const ctx = await requireTenantForAction(slug); // verifies membership
     await rememberWorkspace(ctx.slug);
     return { ok: true, data: { slug: ctx.slug } };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+/** Custom Niche Builder: a built-in niche as a starting point ("blank" = the generic Custom niche). */
+export async function nicheTemplateAction(key: string): Promise<ActionResult<NicheBlueprint>> {
+  try {
+    await requireUserForAction();
+    return { ok: true, data: BlueprintService.template(key) };
   } catch (e) {
     return toActionError(e);
   }

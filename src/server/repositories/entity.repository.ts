@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import type { Tx } from "./transaction";
 
 export type EntityListParams = {
+  /** false skips the count (CSV paging); total is then -1. */
+  withTotal?: boolean;
   q?: string;
   filters?: CustomFilter[];
   ownerId?: string;
@@ -66,7 +68,7 @@ export const entityRepository = {
           _count: { select: { deals: { where: { status: "OPEN", deletedAt: null } } } },
         },
       }),
-      prisma.entity.count({ where }),
+      p.withTotal === false ? Promise.resolve(-1) : prisma.entity.count({ where }),
     ]);
     const hasMore = rows.length > p.limit;
     const items = hasMore ? rows.slice(0, p.limit) : rows;

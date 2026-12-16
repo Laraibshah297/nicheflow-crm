@@ -26,6 +26,7 @@ export const CAPABILITIES = {
   "members.manage": "ADMIN",
   "workspace.billing": "OWNER",
   "workspace.delete": "OWNER",
+  "workspace.export": "OWNER",
 } as const satisfies Record<string, Role>;
 export type Capability = keyof typeof CAPABILITIES;
 

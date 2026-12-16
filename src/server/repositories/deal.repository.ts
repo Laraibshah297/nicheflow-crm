@@ -42,30 +42,45 @@ export type DealPageParams = {
   status?: "OPEN" | "WON" | "LOST";
   entityId?: string;
   ownerId?: string;
+  q?: string;
   filters?: CustomFilter[];
   cursor?: string;
   limit: number;
 };
 
+async function pageWhere(tenantId: string, p: Omit<DealPageParams, "cursor" | "limit">): Promise<Prisma.DealWhereInput> {
+  const custom = p.filters?.length ? await customWhere(tenantId, p.filters) : [];
+  const q = p.q?.trim();
+  return {
+    tenantId,
+    deletedAt: null,
+    entity: { deletedAt: null },
+    ...(p.pipelineKey ? { pipeline: { key: p.pipelineKey } } : {}),
+    ...(p.stageKey ? { stage: { key: p.stageKey } } : {}),
+    ...(p.status ? { status: p.status } : {}),
+    ...(p.entityId ? { entityId: p.entityId } : {}),
+    ...(p.ownerId ? { ownerId: p.ownerId } : {}),
+    ...(q
+      ? {
+          OR: [
+            { title: { contains: q, mode: "insensitive" } },
+            { entity: { name: { contains: q, mode: "insensitive" } } },
+            { entity: { phone: { contains: q.replace(/\s+/g, "") } } },
+          ],
+        }
+      : {}),
+    ...(custom.length ? { AND: custom } : {}),
+  };
+}
+
 export const dealRepository = {
-  /** REST list: newest first, cursor-paged. */
+  /** List view, REST and CSV: newest first, cursor-paged. */
   async page(tenantId: string, p: DealPageParams) {
-    const custom = p.filters?.length ? await customWhere(tenantId, p.filters) : [];
     return prisma.deal.findMany({
-      where: {
-        tenantId,
-        deletedAt: null,
-        entity: { deletedAt: null },
-        ...(p.pipelineKey ? { pipeline: { key: p.pipelineKey } } : {}),
-        ...(p.stageKey ? { stage: { key: p.stageKey } } : {}),
-        ...(p.status ? { status: p.status } : {}),
-        ...(p.entityId ? { entityId: p.entityId } : {}),
-        ...(p.ownerId ? { ownerId: p.ownerId } : {}),
-        ...(custom.length ? { AND: custom } : {}),
-      },
+      where: await pageWhere(tenantId, p),
       include: {
         pipeline: { select: { id: true, key: true, name: true } },
-        stage: { select: { id: true, key: true, name: true, isWon: true, isLost: true } },
+        stage: { select: { id: true, key: true, name: true, isWon: true, isLost: true, color: true } },
         entity: { select: { id: true, name: true } },
         owner: memberSelect,
       },
@@ -73,6 +88,12 @@ export const dealRepository = {
       take: p.limit,
       ...(p.cursor ? { cursor: { id: p.cursor }, skip: 1 } : {}),
     });
+  },
+
+  /** Count + value of the same filtered set (list view header). */
+  async pageTotals(tenantId: string, p: Omit<DealPageParams, "cursor" | "limit">) {
+    const r = await prisma.deal.aggregate({ where: await pageWhere(tenantId, p), _count: { _all: true }, _sum: { value: true } });
+    return { count: r._count._all, value: Number(r._sum.value ?? 0) };
   },
 
   /** Scoped lookup. `ownerId` narrows to one owner (staff who only see their own records). */

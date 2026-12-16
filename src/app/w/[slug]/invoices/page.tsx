@@ -1,3 +1,5 @@
+import { can } from "@/lib/rbac";
+import { ExportButton } from "@/components/crm/export-button";
 import { Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -72,7 +74,10 @@ export default async function InvoicesPage({ params, searchParams }: Props) {
           <h1 className="text-3xl font-semibold">{docs}</h1>
           <p className="text-sm text-muted-foreground">Amounts in {ctx.currency}</p>
         </div>
-        <Button asChild><Link href={qs({ new: "1" })} scroll={false}><Plus /> {t.action("new", tab === "QUOTE" ? "quote" : "invoice")}</Link></Button>
+        <div className="flex flex-wrap gap-2">
+          {can(ctx.role, "records.export") && <ExportButton slug={ctx.slug} resource={tab === "QUOTE" ? "quotes" : "invoices"} params={{ status: one(sp.status) }} />}
+          <Button asChild><Link href={qs({ new: "1" })} scroll={false}><Plus /> {t.action("new", tab === "QUOTE" ? "quote" : "invoice")}</Link></Button>
+        </div>
       </div>
 
       <nav aria-label="Document type" className="flex w-fit rounded-md border p-0.5">

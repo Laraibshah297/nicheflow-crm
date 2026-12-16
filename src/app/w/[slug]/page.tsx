@@ -2,13 +2,16 @@ import type { Metadata } from "next";
 import { KpiGrid } from "@/components/dashboard/kpi-grid";
 import { MyTasks } from "@/components/dashboard/my-tasks";
 import { PipelineChart } from "@/components/dashboard/pipeline-chart";
+import { SampleDataBanner } from "@/components/dashboard/sample-data-banner";
 import { SetupChecklist } from "@/components/dashboard/setup-checklist";
+import { CLINICAL_NICHES, CLINICAL_NOTICE } from "@/lib/constants";
 import { TrendChart } from "@/components/dashboard/trend-chart";
 import { hasRole } from "@/lib/rbac";
 import { createTranslator } from "@/lib/terminology";
 import { requireTenant } from "@/server/auth/context";
 import { getCachedDashboard } from "@/server/cache/dashboard";
 import { AnalyticsService } from "@/server/services/analytics.service";
+import { WorkspaceAdminService } from "@/server/services/workspace-admin.service";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const ctx = await requireTenant((await params).slug);
@@ -25,10 +28,11 @@ export default async function WorkspaceDashboard({ params }: { params: Promise<{
   const scope = { tenantId: ctx.tenantId, timezone: ctx.timezone };
   const isAdmin = hasRole(ctx.role, "ADMIN");
 
-  const [dashboard, tasks, checklist] = await Promise.all([
+  const [dashboard, tasks, checklist, demo] = await Promise.all([
     getCachedDashboard(scope),
     AnalyticsService.myTasks({ ...scope, membershipId: ctx.membershipId }),
     isAdmin ? AnalyticsService.checklist(scope) : Promise.resolve(null),
+    isAdmin ? WorkspaceAdminService.demoCounts(ctx) : Promise.resolve(null),
   ]);
   const showChecklist = checklist && !Object.values(checklist).every(Boolean);
   const updated = new Intl.DateTimeFormat(undefined, { timeZone: ctx.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(dashboard.generatedAt));
@@ -42,6 +46,8 @@ export default async function WorkspaceDashboard({ params }: { params: Promise<{
         </div>
         <p className="text-xs text-muted-foreground">Updated {updated} · {ctx.timezone}</p>
       </div>
+
+      {demo && demo.entities > 0 && <SampleDataBanner slug={ctx.slug} count={demo.entities} entityPlural={t("entity.plural")} />}
 
       {showChecklist && <SetupChecklist done={checklist} slug={ctx.slug} t={t} />}
 
@@ -59,6 +65,8 @@ export default async function WorkspaceDashboard({ params }: { params: Promise<{
       <div className="rounded-xl border bg-card p-4">
         <TrendChart trend={dashboard.trend} />
       </div>
+
+      {CLINICAL_NICHES.includes(ctx.niche) && <p className="text-xs text-muted-foreground" data-clinical-notice>{CLINICAL_NOTICE}</p>}
     </div>
   );
 }
