@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Kanban, List } from "lucide-react";
+import { Kanban, List, Upload } from "lucide-react";
 import { DealDrawer, type DealDrawerMode } from "@/components/crm/deal-drawer";
 import { DealTable } from "@/components/crm/deal-table";
 import { ExportButton } from "@/components/crm/export-button";
@@ -86,6 +86,9 @@ export default async function PipelinePage({ params, searchParams }: Props) {
         <div className="flex flex-wrap items-center gap-2">
           <PipelineTabs pipelines={pipelines} current={board.pipeline.key} href={tabHref} />
           <ViewToggle slug={ctx.slug} sp={sp} pipeline={board.pipeline.key} view="board" />
+          {can(ctx.role, "records.import") && (
+            <Button asChild variant="outline"><Link href={`/w/${ctx.slug}/pipeline/import?pipeline=${encodeURIComponent(board.pipeline.key)}`} data-import-link><Upload /> Import</Link></Button>
+          )}
           {can(ctx.role, "records.export") && board.deals.length > 0 && (
             <ExportButton slug={ctx.slug} resource="deals" params={{ ...Object.fromEntries(Object.entries(sp).filter(([k]) => BOARD_PARAMS(k))), pipeline: board.pipeline.key }} />
           )}
@@ -216,6 +219,9 @@ async function DealListView({ ctx, sp }: { ctx: Awaited<ReturnType<typeof requir
         <div className="flex flex-wrap items-center gap-2">
           <PipelineTabs pipelines={pipelines} current={list.pipeline.key} href={tabHref} />
           <ViewToggle slug={ctx.slug} sp={sp} pipeline={list.pipeline.key} view="list" />
+          {can(ctx.role, "records.import") && (
+            <Button asChild variant="outline"><Link href={`/w/${ctx.slug}/pipeline/import?pipeline=${encodeURIComponent(list.pipeline.key)}`} data-import-link><Upload /> Import</Link></Button>
+          )}
           {can(ctx.role, "records.export") && list.totals.count > 0 && (
             <ExportButton slug={ctx.slug} resource="deals" params={{ ...Object.fromEntries(Object.entries(sp).filter(([k]) => BOARD_PARAMS(k) || k === "status")), pipeline: list.pipeline.key }} />
           )}

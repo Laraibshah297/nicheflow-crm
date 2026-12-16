@@ -13,6 +13,11 @@ export type EmailBlock = {
   paragraphs?: string[];
   /** Label/value rows, e.g. due date, assignee. */
   facts?: Array<[string, string]>;
+  /** Optional small headings above the facts / the table (digests). */
+  factsTitle?: string;
+  tableTitle?: string;
+  /** A muted line under the table, e.g. "and 4 more". */
+  tableNote?: string;
   /** A simple table (invoice lines). The first column is left-aligned, the rest right. */
   table?: { head: string[]; rows: string[][]; foot?: string[][] };
   cta?: { label: string; url: string };
@@ -45,7 +50,9 @@ export function renderEmail(subject: string, b: EmailBlock): EmailContent {
   if (b.eyebrow) parts.push(`<p style="margin:0 0 6px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:${C.muted}">${escapeHtml(b.eyebrow)}</p>`);
   parts.push(`<h1 style="margin:0 0 16px;font-size:20px;line-height:28px;color:${C.text}">${escapeHtml(b.heading)}</h1>`);
   for (const p of b.paragraphs ?? []) parts.push(para(p));
+  const sub = (t: string) => `<h2 style="margin:18px 0 6px;font-size:13px;letter-spacing:.03em;text-transform:uppercase;color:${C.muted}">${escapeHtml(t)}</h2>`;
   if (b.facts?.length) {
+    if (b.factsTitle) parts.push(sub(b.factsTitle));
     parts.push(
       `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:4px 0 18px;font-size:14px">${b.facts
         .map(([k, v]) => `<tr><td style="padding:3px 16px 3px 0;color:${C.muted};vertical-align:top">${escapeHtml(k)}</td><td style="padding:3px 0;color:${C.text}">${escapeHtml(v)}</td></tr>`)
@@ -53,6 +60,7 @@ export function renderEmail(subject: string, b: EmailBlock): EmailContent {
     );
   }
   if (b.table) {
+    if (b.tableTitle) parts.push(sub(b.tableTitle));
     // First column left (descriptions), the rest right (numbers).
     const cell = (v: string, i: number, tag: "td" | "th", extra = "") =>
       `<${tag} style="padding:8px 6px;border-bottom:1px solid ${C.line};text-align:${i === 0 ? "left" : "right"};${extra}">${escapeHtml(v)}</${tag}>`;
@@ -63,6 +71,7 @@ export function renderEmail(subject: string, b: EmailBlock): EmailContent {
         (b.table.foot ?? []).map((r) => `<tr>${r.map((v, i) => cell(v, i, "td", "font-weight:600;border-bottom:0")).join("")}</tr>`).join("") +
         `</table>`,
     );
+    if (b.tableNote) parts.push(`<p style="margin:-10px 0 18px;font-size:13px;color:${C.muted}">${escapeHtml(b.tableNote)}</p>`);
   }
   if (b.cta) {
     parts.push(
@@ -88,9 +97,12 @@ export function renderEmail(subject: string, b: EmailBlock): EmailContent {
     b.heading,
     "",
     ...(b.paragraphs ?? []).flatMap((p) => [p, ""]),
+    ...(b.facts?.length && b.factsTitle ? [b.factsTitle.toUpperCase()] : []),
     ...(b.facts ?? []).map(([k, v]) => `${k}: ${v}`),
     ...(b.facts?.length ? [""] : []),
-    ...(b.table ? [b.table.head.join(" | "), ...b.table.rows.map((r) => r.join(" | ")), ...(b.table.foot ?? []).map((r) => r.filter(Boolean).join(" ")), ""] : []),
+    ...(b.table
+      ? [...(b.tableTitle ? [b.tableTitle.toUpperCase()] : []), b.table.head.join(" | "), ...b.table.rows.map((r) => r.join(" | ")), ...(b.table.foot ?? []).map((r) => r.filter(Boolean).join(" ")), ...(b.tableNote ? [b.tableNote] : []), ""]
+      : []),
     ...(b.cta ? [`${b.cta.label}: ${b.cta.url}`, ""] : []),
     ...(b.footer ? ["--", b.footer] : []),
   ]

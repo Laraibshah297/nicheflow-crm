@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { appLink, isEmailAddress, renderEmail } from "@/lib/email";
-import { emailEnabled, NOTIFICATION_TYPES, notificationPrefsSchema, readPrefs, type NotificationType } from "@/lib/notifications";
+import { emailEnabled, mergePrefs, NOTIFICATION_TYPES, notificationPrefsSchema, readPrefs, type NotificationType } from "@/lib/notifications";
 import { emailRepository } from "@/server/repositories/email.repository";
 import { notificationRepository } from "@/server/repositories/notification.repository";
 import type { Tx } from "@/server/repositories/transaction";
@@ -80,8 +80,13 @@ export const NotificationService = {
 
   /** Every member may change their own email preferences. */
   async setPrefs(ctx: ServiceContext, raw: unknown) {
-    const prefs = notificationPrefsSchema.parse(raw);
-    await notificationRepository.setPrefs(ctx.tenantId, ctx.membershipId, prefs as unknown as Prisma.InputJsonValue);
+    const update = notificationPrefsSchema.parse(raw);
+    const row = await notificationRepository.prefs(ctx.tenantId, ctx.membershipId);
+    await notificationRepository.setPrefs(ctx.tenantId, ctx.membershipId, mergePrefs(row?.notificationPrefs, update) as unknown as Prisma.InputJsonValue);
+  },
+
+  async digestFrequency(ctx: ServiceContext) {
+    return readPrefs((await notificationRepository.prefs(ctx.tenantId, ctx.membershipId))?.notificationPrefs).digest;
   },
 
   /** Daily cron: drop read notifications after 90 days. */

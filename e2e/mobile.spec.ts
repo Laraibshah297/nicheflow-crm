@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { W, login, uniq, users } from "./helpers";
 
-const pages = ["", "/entities", "/pipeline", "/tasks", "/invoices", "/notifications", "/entities/import", "/trash"];
+const pages = ["", "/entities", "/pipeline", "/tasks", "/invoices", "/notifications", "/entities/import", "/pipeline/import", "/trash"];
 
 test("core pages fit a phone screen and the bell is reachable", async ({ page }) => {
   await login(page, users.admin, `${W}/tasks`);

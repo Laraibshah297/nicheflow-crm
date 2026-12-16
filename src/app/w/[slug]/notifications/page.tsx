@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { MarkAllReadButton, NotificationPrefsForm } from "@/components/notifications/notification-prefs";
+import { DigestPrefsForm, MarkAllReadButton, NotificationPrefsForm } from "@/components/notifications/notification-prefs";
 import { relativeTime } from "@/lib/format";
 import { NOTIFICATION_TYPES, notificationLabel } from "@/lib/notifications";
+import { hasRole } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
 import { requireTenant } from "@/server/auth/context";
 import { userRepository } from "@/server/repositories/user.repository";
@@ -18,9 +19,10 @@ export default async function NotificationsPage({ params, searchParams }: Props)
   const ctx = await requireTenant((await params).slug);
   const sp = await searchParams;
   const unreadOnly = one(sp.filter) === "unread";
-  const [feed, prefs, user] = await Promise.all([
+  const [feed, prefs, digest, user] = await Promise.all([
     NotificationService.list(ctx, { cursor: one(sp.cursor), unreadOnly }),
     NotificationService.prefs(ctx),
+    NotificationService.digestFrequency(ctx),
     userRepository.findById(ctx.userId),
   ]);
   const base = `/w/${ctx.slug}/notifications`;
@@ -79,6 +81,7 @@ export default async function NotificationsPage({ params, searchParams }: Props)
         options={NOTIFICATION_TYPES.map((type) => ({ type, label: notificationLabel(type, ctx.terminology) }))}
         initial={prefs}
       />
+      <DigestPrefsForm slug={ctx.slug} initial={digest} timezone={ctx.timezone} managerView={hasRole(ctx.role, "MANAGER")} />
     </div>
   );
 }

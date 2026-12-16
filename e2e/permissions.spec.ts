@@ -15,6 +15,11 @@ test("staff cannot open settings, export or import", async ({ page }) => {
   await page.goto(`${W}/entities/import`);
   await expect(alert(page)).toContainText("Only managers and above can import");
   await expect(page.locator("[data-import-wizard]")).toHaveCount(0);
+  await page.goto(`${W}/pipeline`);
+  await expect(page.locator("[data-import-link]")).toHaveCount(0);
+  await page.goto(`${W}/pipeline/import`);
+  await expect(alert(page)).toContainText("Only managers and above can import");
+  await expect(page.locator("[data-import-wizard]")).toHaveCount(0);
 });
 
 test("another workspace is a 404 for non-members", async ({ page }) => {

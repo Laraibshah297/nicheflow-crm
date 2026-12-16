@@ -100,6 +100,15 @@ export const entityRepository = {
       ORDER BY "createdAt" ASC`);
   },
 
+  /** Records whose name equals one of `names` (case-insensitive), for linking imported deals. */
+  findByNames(tx: Tx, tenantId: string, names: string[]) {
+    if (!names.length) return Promise.resolve([] as Array<{ id: string; name: string }>);
+    return tx.$queryRaw<Array<{ id: string; name: string }>>(Prisma.sql`
+      SELECT id, name FROM entities
+      WHERE "tenantId" = ${tenantId} AND "deletedAt" IS NULL AND lower(name) = ANY(${names}::text[])
+      ORDER BY "createdAt" ASC`);
+  },
+
   /** Lightweight name search for pickers (e.g. choosing a deal's record). */
   search(tenantId: string, q: string, ownerId?: string) {
     const term = q.trim();

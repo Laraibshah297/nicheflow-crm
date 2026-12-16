@@ -185,6 +185,16 @@ export const dealRepository = {
     return count > 0;
   },
 
+  /** Live deals of these records in one pipeline (import duplicate check: same record + title). */
+  forEntities(tx: Tx, tenantId: string, pipelineId: string, entityIds: string[]) {
+    if (!entityIds.length) return Promise.resolve([]);
+    return tx.deal.findMany({
+      where: { tenantId, pipelineId, deletedAt: null, entityId: { in: entityIds } },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, entityId: true, title: true, stageId: true, status: true, closedAt: true, customData: true },
+    });
+  },
+
   /** Edge of a column (for appending new cards). */
   async edgePosition(tx: Tx, tenantId: string, stageId: string, edge: "first" | "last") {
     const row = await tx.deal.findFirst({

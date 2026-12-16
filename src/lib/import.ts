@@ -72,7 +72,7 @@ export function guessMapping(headers: string[], fields: ImportField[], entityWor
 
 export type Coerced = { value: unknown } | { error: string };
 
-function parseNumber(raw: string): number | null {
+export function parseNumber(raw: string): number | null {
   let s = raw.replace(/[\s '’]/g, "").replace(/[^\d.,-]/g, "");
   if (!/\d/.test(s)) return null;
   const lastDot = s.lastIndexOf(".");

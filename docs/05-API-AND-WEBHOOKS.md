@@ -157,7 +157,9 @@ export const webhookEndpointSchema = z.object({
 | `purgeFromTrashAction` | ADMIN (`trash.purge`) | `(type, id)` | void — hard delete, `purge` audit row |
 | `importEntitiesAction` | MANAGER (`records.import`) | `importChunkSchema`: `{ mapping, rows[≤250][], firstRow, mode: skip\|update\|create, dateFormat: ymd\|dmy\|mdy, tag?, dryRun }` | `{ results: { row, status, message?, id? }[], counts }` — dry run writes nothing |
 | `markNotificationsReadAction` | STAFF | `(slug, ids?)` — own notifications only; omit `ids` for all | `{ updated }` |
-| `updateNotificationPrefsAction` | STAFF | `(slug, { email: { "<type>": boolean } })` — unknown types rejected | `null` |
+| `importDealsAction` | MANAGER (`records.import`) | `dealImportChunkSchema`: `{ pipelineKey, mapping (title, value, stage, owner, expected_close, record_name/email/phone, custom.<deal field>), rows[≤250][], firstRow, mode: skip\|update\|create, dateFormat, createRecords (default true), tag? (on new records), dryRun }` | `{ results, counts }` with `counts.newRecords` — no events, activities or notifications; one `import` audit row (resourceType `Deal`) per real chunk |
+| `updateNotificationPrefsAction` | STAFF | `(slug, { email?: { "<type>": boolean }, digest?: "daily"\|"weekly"\|"off" })` — unknown types rejected; parts left out are kept | `null` |
+| `sendDigestNowAction` | STAFF | `slug` | `{ to, frequency, empty }` — emails the member's current digest now, even if empty; doesn't affect the schedule; 5 per hour |
 | `createApiKeyAction` / `revokeApiKeyAction` | ADMIN (`settings.api`) | `{ name }` / id | `{ id, name, prefix, key }` (key shown once) / void |
 | `updateGeneralSettingsAction` | ADMIN | `generalSettingsSchema` (name, timezone, currency, staffSeesAllRecords) | void |
 | `renamePipelineAction` | ADMIN | `{ pipelineId, name }` | void |
@@ -193,6 +195,7 @@ then lands on Settings → Members.
 
 **Cron routes** (`Authorization: Bearer $CRON_SECRET`, timing-safe compare; 401 otherwise, also
 while the secret is still the `replace-me` placeholder):
+`GET|POST /api/cron/digests` (every 15 min) → queue due digest emails (`{ digests: { sent, skippedEmpty, failed }, emails }`);
 `GET|POST /api/cron/webhooks` (every minute) → queue `task.due` events (and their notifications),
 then the webhook and email dispatchers (up to 8 batches each; `emails` in the response); `GET|POST /api/cron/daily` → mark SENT invoices past their due date OVERDUE (tenant
 calendar), `date_field_due` automations, purge idempotency records older than 24 h, hard-delete
@@ -217,6 +220,7 @@ Public (no session): `GET /share/invoices/:token` — the invoice/quote page beh
 quotes awaiting a reply show the accept/decline form. `GET /forgot-password` and
 `GET /reset-password/:token` (`noindex`; an invalid or used link says so).
 Session pages added in Phase 10: `/w/:slug/trash` (MANAGER+; `?type=entity|deal|booking`).
+Phase 11: `/w/:slug/pipeline/import?pipeline=<key>` (MANAGER+, deal CSV import).
 
 Move semantics: same stage = reorder only (no activity/event). New stage = `STAGE_CHANGE` activity,
 `stage_change` audit row, `stage.changed`, plus `deal.won` / `deal.lost` when entering an

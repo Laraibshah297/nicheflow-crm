@@ -230,6 +230,8 @@ model Membership {
   role              Role           @default(STAFF)
   /// Per-member email opt-outs: { email: { "task.assigned": false, ... } } (in-app always on)
   notificationPrefs Json           @default("{}")
+  /// Digest period last sent (`d:YYYY-MM-DD` daily / `w:YYYY-MM-DD` weekly, workspace-local) — claim key so each digest goes once.
+  digestSentKey     String?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
   tenant            Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)

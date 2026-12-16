@@ -376,6 +376,17 @@ nothing cleared) or created anyway. Owners are matched by member email. Imported
 `source = "import"` and an optional batch tag; one `import` audit row is written per chunk.
 Imports do not fire webhooks, automations or notifications (a bulk load would flood them).
 
+**Deals** (`/w/:slug/pipeline/import`, Phase 11) use the same wizard, chunking and dry run with
+`importDealsAction` → `DealImportService`. The user picks the pipeline; columns map to title,
+value, stage (name or key; empty → first stage; won/lost stages set status and `closedAt`), owner,
+expected close date, DEAL custom fields and the record (`record_name/email/phone`). A row's record
+is found by email, else phone, else — only when the file has neither — by an exact name that
+matches exactly one record. Missing records are created (`source = "import"`, batch tag) unless
+"Create records" is off; rows for the same new record share it. Duplicates = the same record
+already has a live deal with the same title in that pipeline (or an earlier row in the file):
+skip, update (value, stage, close date, owner, custom fields; nothing cleared) or create. Cards
+are appended to their column under the stage row locks. No events, activities or notifications.
+
 ## 6e. Password reset, quote responses and Trash (Phase 10)
 
 - **Password reset.** `/forgot-password` → `requestPasswordResetAction` always answers "check your
@@ -403,6 +414,20 @@ Imports do not fire webhooks, automations or notifications (a bulk load would fl
   booking lock; it writes a `restore` audit row and re-emits `appointment.scheduled`
   (`reason: "restored"`) for active bookings. "Delete forever" (`trash.purge`, ADMIN+) hard-deletes
   and writes `purge`.
+
+## 6f. Digest emails (Phase 11)
+
+Each member picks a digest on `/w/:slug/notifications` (`notificationPrefs.digest`: `daily` —
+the default —, `weekly` on Mondays, or `off`). `/api/cron/digests` (every 15 min) runs
+`DigestService.runDue`: per live workspace, between 07:00 and 12:00 local (a missed morning is
+skipped, never sent at night), each member whose period key (`d:<date>` / `w:<monday>`) differs
+from `Membership.digestSentKey` is claimed with a conditional update in the same transaction
+that queues the email, so overlapping runs send it once. Content (`buildDigest`, pure, escaped):
+the member's overdue tasks, tasks due today/this week and their bookings in the period (in
+workspace time), unread notification count, and for MANAGER+ what happened yesterday / in the last
+7 days (new records, new deals and value, won/lost, invoices paid, overdue invoices now). Empty
+digests are claimed but not sent. "Email me one now" (`sendDigestNowAction`) sends the current
+period immediately, even if empty, without touching the schedule (5 per hour).
 
 ## 7. Auth
 

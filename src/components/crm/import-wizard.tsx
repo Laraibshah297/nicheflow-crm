@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { csvRow, parseCsv } from "@/lib/csv";
+import { DEAL_TARGETS, dealMappingProblems, dealTargetLabel, guessDealMapping, type DealImportTarget, type DealTarget } from "@/lib/deal-import";
 import {
   CORE_LABELS,
   CORE_TARGETS,
@@ -25,15 +26,19 @@ import {
   type ImportTarget,
 } from "@/lib/import";
 import { cn } from "@/lib/utils";
-import { importEntitiesAction } from "@/server/actions/import.actions";
+import { importDealsAction, importEntitiesAction } from "@/server/actions/import.actions";
 
 type Step = "upload" | "map" | "review" | "importing" | "done";
-type Counts = { created: number; updated: number; ready: number; update: number; duplicate: number; error: number };
-const ZERO: Counts = { created: 0, updated: 0, ready: 0, update: 0, duplicate: 0, error: 0 };
-const add = (a: Counts, b: Counts): Counts => ({
-  created: a.created + b.created, updated: a.updated + b.updated, ready: a.ready + b.ready,
-  update: a.update + b.update, duplicate: a.duplicate + b.duplicate, error: a.error + b.error,
+type Counts = { created: number; updated: number; ready: number; update: number; duplicate: number; error: number; newRecords: number };
+const ZERO: Counts = { created: 0, updated: 0, ready: 0, update: 0, duplicate: 0, error: 0, newRecords: 0 };
+const add = (a: Counts, b: Partial<Counts>): Counts => ({
+  created: a.created + (b.created ?? 0), updated: a.updated + (b.updated ?? 0), ready: a.ready + (b.ready ?? 0),
+  update: a.update + (b.update ?? 0), duplicate: a.duplicate + (b.duplicate ?? 0), error: a.error + (b.error ?? 0),
+  newRecords: a.newRecords + (b.newRecords ?? 0),
 });
+
+export type ImportPipeline = { key: string; name: string; isDefault: boolean; stages: Array<{ key: string; name: string; isWon: boolean; isLost: boolean }> };
+const RECORD_TARGETS: DealTarget[] = ["record_name", "record_email", "record_phone"];
 
 /** ≤250 rows and ≤~500 KB per request (server actions accept 1 MB bodies). */
 function chunk(rows: string[][]): Array<{ rows: string[][]; firstRow: number }> {
@@ -65,18 +70,35 @@ function download(name: string, text: string) {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-export function ImportWizard({ slug, fields }: { slug: string; fields: ImportField[] }) {
+type WizardProps =
+  | { kind?: "entity"; slug: string; fields: ImportField[] }
+  | { kind: "deal"; slug: string; fields: ImportField[]; pipelines: ImportPipeline[]; initialPipeline: string };
+
+/**
+ * CSV import wizard: upload → match columns → review (dry run) → import. `kind="deal"` imports
+ * deals into a chosen pipeline, linking each row to a record (docs/02 §6d).
+ */
+export function ImportWizard(props: WizardProps) {
+  const { slug, fields } = props;
+  const isDeal = props.kind === "deal";
   const { t } = useNiche();
   const uid = useId();
   const fileRef = useRef<HTMLInputElement>(null);
-  const plural = t("entity.plural");
-  const lower = t("entity.plural", { case: "lower" });
+  const noun = isDeal ? "deal" : "entity";
+  const plural = t(`${noun}.plural`);
+  const lower = t(`${noun}.plural`, { case: "lower" });
+  const singularLower = t(`${noun}.singular`, { case: "lower" });
+  const words = { deal: t("deal.singular"), entity: t("entity.singular") };
+  const pipelines = isDeal ? props.pipelines : [];
+  const [pipelineKey, setPipelineKey] = useState(isDeal ? props.initialPipeline : "");
+  const [createRecords, setCreateRecords] = useState(true);
+  const pipeline = pipelines.find((p) => p.key === pipelineKey);
 
   const [step, setStep] = useState<Step>("upload");
   const [fileName, setFileName] = useState("");
   const [headers, setHeaders] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);
-  const [mapping, setMapping] = useState<ImportTarget[]>([]);
+  const [mapping, setMapping] = useState<string[]>([]);
   const [mode, setMode] = useState<DuplicateMode>("skip");
   const [dateFormat, setDateFormat] = useState<DateFormat>("ymd");
   const [tag, setTag] = useState(`import-${today()}`);
@@ -87,8 +109,11 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
   const [final, setFinal] = useState<{ counts: Counts; results: ImportRowResult[]; failed?: string } | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  const problems = useMemo(() => mappingProblems(mapping, fields), [mapping, fields]);
-  const usesDates = mapping.some((m) => m.startsWith("custom.") && ["date"].includes(fields.find((f) => `custom.${f.key}` === m)?.type ?? ""));
+  const problems = useMemo(
+    () => (isDeal ? dealMappingProblems(mapping as DealImportTarget[], fields, { deal: t("deal.singular"), entity: t("entity.singular") }) : mappingProblems(mapping as ImportTarget[], fields)),
+    [mapping, fields, isDeal, t],
+  );
+  const usesDates = mapping.includes("expected_close") || mapping.some((m) => m.startsWith("custom.") && ["date"].includes(fields.find((f) => `custom.${f.key}` === m)?.type ?? ""));
 
   async function readFile(file: File) {
     setError(null);
@@ -103,7 +128,11 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
     setFileName(file.name);
     setHeaders(hs);
     setRows(data.map((r) => hs.map((_, i) => r[i] ?? "")));
-    setMapping(guessMapping(hs, fields, [t("entity.singular"), t("entity.plural")]));
+    setMapping(
+      isDeal
+        ? guessDealMapping(hs, fields, { deal: [t("deal.singular"), t("deal.plural")], entity: [t("entity.singular"), t("entity.plural")] })
+        : guessMapping(hs, fields, [t("entity.singular"), t("entity.plural")]),
+    );
     setReview(null);
     setStep("map");
   }
@@ -116,7 +145,8 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
     let counts = ZERO;
     const results: ImportRowResult[] = [];
     for (const p of parts) {
-      const r = await importEntitiesAction(slug, { mapping, rows: p.rows, firstRow: p.firstRow, mode, dateFormat, tag, dryRun }).catch(() => ({ ok: false as const, error: "The connection failed. Check your network and try again." }));
+      const base = { mapping, rows: p.rows, firstRow: p.firstRow, mode, dateFormat, tag, dryRun };
+      const r = await (isDeal ? importDealsAction(slug, { ...base, pipelineKey, createRecords }) : importEntitiesAction(slug, base)).catch(() => ({ ok: false as const, error: "The connection failed. Check your network and try again." }));
       if (!r.ok) {
         setBusy(false);
         if (dryRun) {
@@ -149,7 +179,10 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
   }
 
   function template() {
-    download(`${lower.replace(/\s+/g, "-")}-import-template.csv`, csvRow(["Name", "Email", "Phone", "Tags", ...fields.map((f) => f.label)]));
+    const head = isDeal
+      ? ["Title", "Value", "Stage", "Expected close", `${words.entity} name`, `${words.entity} email`, `${words.entity} phone`, "Owner"]
+      : ["Name", "Email", "Phone", "Tags"];
+    download(`${lower.replace(/\s+/g, "-")}-import-template.csv`, csvRow([...head, ...fields.map((f) => f.label)]));
   }
 
   const toImport = review ? review.counts.ready + review.counts.update : 0;
@@ -191,7 +224,7 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
           <CardHeader>
             <CardTitle>Upload a CSV file</CardTitle>
             <CardDescription>
-              One {t("entity.singular", { case: "lower" })} per row, with a header row. Up to {IMPORT_MAX_ROWS.toLocaleString()} rows or {IMPORT_MAX_BYTES / 1_048_576} MB. Exports from Excel, Google Sheets and other CRMs work; so do files exported from NicheFlow.
+              One {singularLower} per row, with a header row.{isDeal && ` Each row names its ${t("entity.singular", { case: "lower" })} by email, phone or name; missing ones can be created.`} Up to {IMPORT_MAX_ROWS.toLocaleString()} rows or {IMPORT_MAX_BYTES / 1_048_576} MB. Exports from Excel, Google Sheets and other CRMs work; so do files exported from NicheFlow.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
@@ -226,6 +259,19 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
             <CardDescription>{fileName} · {rows.length.toLocaleString()} {rows.length === 1 ? "row" : "rows"}. We guessed where each column goes; change anything that&apos;s wrong.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-6">
+            {isDeal && (
+              <div className="grid gap-1.5 sm:max-w-sm">
+                <Label htmlFor={`${uid}-pipeline`}>Import into</Label>
+                <NativeSelect id={`${uid}-pipeline`} value={pipelineKey} onChange={(e) => { setPipelineKey(e.target.value); setReview(null); }} data-import-pipeline>
+                  {pipelines.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+                </NativeSelect>
+                {pipeline && (
+                  <p className="text-xs text-muted-foreground" data-import-stages>
+                    Stage column values: {pipeline.stages.map((s) => s.name).join(", ")}. Rows without a stage go to {pipeline.stages[0]?.name ?? "the first stage"}.
+                  </p>
+                )}
+              </div>
+            )}
             <div className="relative overflow-x-auto rounded-lg border">
               <table className="w-full min-w-[36rem] text-sm" data-mapping>
                 <caption className="sr-only">Column mapping</caption>
@@ -247,14 +293,25 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
                         <NativeSelect
                           aria-label={`Import "${h}" as`}
                           value={mapping[i] ?? ""}
-                          onChange={(e) => setMapping((m) => m.map((x, j) => (j === i ? (e.target.value as ImportTarget) : x)))}
+                          onChange={(e) => setMapping((m) => m.map((x, j) => (j === i ? e.target.value : x)))}
                           className="min-w-48"
                           data-map-column={h}
                         >
                           <option value="">Don&apos;t import</option>
-                          <optgroup label={t("entity.singular")}>
-                            {CORE_TARGETS.map((c) => <option key={c} value={c}>{CORE_LABELS[c]}</option>)}
-                          </optgroup>
+                          {isDeal ? (
+                            <>
+                              <optgroup label={t("deal.singular")}>
+                                {DEAL_TARGETS.filter((c) => !RECORD_TARGETS.includes(c)).map((c) => <option key={c} value={c}>{dealTargetLabel(c, words)}</option>)}
+                              </optgroup>
+                              <optgroup label={t("entity.singular")}>
+                                {RECORD_TARGETS.map((c) => <option key={c} value={c}>{dealTargetLabel(c, words)}</option>)}
+                              </optgroup>
+                            </>
+                          ) : (
+                            <optgroup label={t("entity.singular")}>
+                              {CORE_TARGETS.map((c) => <option key={c} value={c}>{CORE_LABELS[c]}</option>)}
+                            </optgroup>
+                          )}
                           {fields.length > 0 && (
                             <optgroup label="Custom fields">
                               {fields.map((f) => <option key={f.key} value={`custom.${f.key}`}>{f.label}{f.required ? " *" : ""}</option>)}
@@ -269,10 +326,14 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
             </div>
 
             <fieldset className="grid gap-2">
-              <legend className="mb-1 text-sm font-medium">When a row matches an existing {t("entity.singular", { case: "lower" })} (same email or phone)</legend>
+              <legend className="mb-1 text-sm font-medium">
+                {isDeal
+                  ? `When a row matches an existing ${singularLower} (same ${t("entity.singular", { case: "lower" })} and title in this pipeline)`
+                  : `When a row matches an existing ${singularLower} (same email or phone)`}
+              </legend>
               {([
-                ["skip", "Skip it", "Keep the existing record as it is."],
-                ["update", "Update it", "Fill in values from the file; tags are added, nothing is cleared."],
+                ["skip", "Skip it", `Keep the existing ${singularLower} as it is.`],
+                ["update", "Update it", isDeal ? "Set value, stage, close date, owner and custom fields from the file; nothing is cleared." : "Fill in values from the file; tags are added, nothing is cleared."],
                 ["create", "Create a new one anyway", "May create duplicates."],
               ] as const).map(([v, l, hint]) => (
                 <label key={v} className="flex items-start gap-2 text-sm">
@@ -282,11 +343,21 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
               ))}
             </fieldset>
 
+            {isDeal && (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" checked={createRecords} onChange={(e) => setCreateRecords(e.target.checked)} className="mt-1 accent-[var(--primary)]" data-import-create-records />
+                <span>
+                  <span className="font-medium">Create {t("entity.plural", { case: "lower" })} that don&apos;t exist yet</span>{" "}
+                  <span className="text-muted-foreground">— matched by email, then phone; by name only when the file has neither (and the name is unique). Otherwise such rows are skipped.</span>
+                </span>
+              </label>
+            )}
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-1.5">
-                <Label htmlFor={`${uid}-tag`}>Tag imported {lower}</Label>
+                <Label htmlFor={`${uid}-tag`}>{isDeal ? `Tag new ${t("entity.plural", { case: "lower" })}` : `Tag imported ${lower}`}</Label>
                 <Input id={`${uid}-tag`} value={tag} onChange={(e) => setTag(e.target.value)} maxLength={40} placeholder="Leave empty for no tag" />
-                <p className="text-xs text-muted-foreground">Makes this batch easy to find (and to clean up) later.</p>
+                <p className="text-xs text-muted-foreground">{isDeal ? `Put on ${t("entity.plural", { case: "lower" })} this import creates, so they're easy to find later.` : "Makes this batch easy to find (and to clean up) later."}</p>
               </div>
               {usesDates && (
                 <div className="grid gap-1.5">
@@ -334,6 +405,11 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
                 </div>
               ))}
             </dl>
+            {isDeal && review.counts.newRecords > 0 && (
+              <p className="text-sm text-muted-foreground" data-new-records>
+                {review.counts.newRecords.toLocaleString()} new {review.counts.newRecords === 1 ? t("entity.singular", { case: "lower" }) : t("entity.plural", { case: "lower" })} will be created for rows that don&apos;t match one.
+              </p>
+            )}
             <ProblemTable results={review.results} rows={rows} headers={headers} mapping={mapping} />
             {(review.counts.error > 0 || review.counts.duplicate > 0) && (
               <div><Button type="button" variant="outline" onClick={() => problemsCsv(review.results)}><Download /> Download skipped rows (CSV)</Button></div>
@@ -346,7 +422,7 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
                 onClick={() => { setStep("importing"); void runAll(false); }}
                 data-import-confirm
               >
-                {busy ? <Loader2 className="animate-spin" /> : <Upload />} {toImport ? `Import ${toImport.toLocaleString()} ${toImport === 1 ? t("entity.singular", { case: "lower" }) : lower}` : "Nothing to import"}
+                {busy ? <Loader2 className="animate-spin" /> : <Upload />} {toImport ? `Import ${toImport.toLocaleString()} ${toImport === 1 ? singularLower : lower}` : "Nothing to import"}
               </Button>
               <Button type="button" variant="ghost" disabled={busy} onClick={() => setStep("map")}>Back to columns</Button>
             </div>
@@ -363,12 +439,17 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
             </CardTitle>
             <CardDescription role="status" data-import-result>
               {final.counts.created.toLocaleString()} created · {final.counts.updated.toLocaleString()} updated · {(final.counts.duplicate + final.counts.error).toLocaleString()} skipped
+              {isDeal && final.counts.newRecords > 0 && ` · ${final.counts.newRecords.toLocaleString()} new ${final.counts.newRecords === 1 ? t("entity.singular", { case: "lower" }) : t("entity.plural", { case: "lower" })}`}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
             {final.failed && <p role="alert" className="text-sm text-destructive">{final.failed}</p>}
             <div className="flex flex-wrap gap-2">
-              <Button asChild><Link href={tag.trim() ? `/w/${slug}/entities?tag=${encodeURIComponent(tag.trim())}` : `/w/${slug}/entities`}>View {tag.trim() ? `imported ${lower}` : plural.toLowerCase()}</Link></Button>
+              {isDeal ? (
+                <Button asChild><Link href={`/w/${slug}/pipeline?pipeline=${encodeURIComponent(pipelineKey)}&view=list`}>View {pipeline?.name ?? plural}</Link></Button>
+              ) : (
+                <Button asChild><Link href={tag.trim() ? `/w/${slug}/entities?tag=${encodeURIComponent(tag.trim())}` : `/w/${slug}/entities`}>View {tag.trim() ? `imported ${lower}` : plural.toLowerCase()}</Link></Button>
+              )}
               {final.counts.duplicate + final.counts.error > 0 && <Button type="button" variant="outline" onClick={() => problemsCsv(final.results)}><Download /> Skipped rows (CSV)</Button>}
               <Button type="button" variant="ghost" onClick={() => { setStep("upload"); setFinal(null); setReview(null); setRows([]); }}>Import another file</Button>
             </div>
@@ -379,10 +460,10 @@ export function ImportWizard({ slug, fields }: { slug: string; fields: ImportFie
   );
 }
 
-function ProblemTable({ results, rows, headers, mapping }: { results: ImportRowResult[]; rows: string[][]; headers: string[]; mapping: ImportTarget[] }) {
+function ProblemTable({ results, rows, headers, mapping }: { results: ImportRowResult[]; rows: string[][]; headers: string[]; mapping: string[] }) {
   const bad = results.filter((r) => r.status === "error" || r.status === "duplicate");
   if (!bad.length) return <p className="text-sm text-muted-foreground">Every row looks good.</p>;
-  const nameCol = mapping.indexOf("name");
+  const nameCol = [mapping.indexOf("name"), mapping.indexOf("title"), mapping.indexOf("record_name")].find((i) => i >= 0) ?? -1;
   const label = (r: ImportRowResult) => {
     const row = rows[r.row - 2] ?? [];
     return nameCol >= 0 ? row[nameCol] : [mapping.indexOf("first_name"), mapping.indexOf("last_name")].map((i) => (i >= 0 ? row[i] : "")).filter(Boolean).join(" ") || headers.map((_, i) => row[i]).find(Boolean) || "";

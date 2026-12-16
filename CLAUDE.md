@@ -210,8 +210,16 @@ src/
   `EventActor` (`membershipId: null`). Trash (`/w/[slug]/trash`, MANAGER+): restore entities, deals,
   bookings (parent must be restored first; booking conflicts re-checked), "Delete forever" =
   `trash.purge` (ADMIN+). Billing was deliberately skipped (no payment provider yet).
-- **Next:** billing (provider-agnostic: manual payments / plan limits first), CSV import for deals,
-  digest emails, 2FA.
+- **Phase 11 (done):** Deal CSV import (`/w/[slug]/pipeline/import`, `records.import`): same
+  `ImportWizard` (`kind="deal"`), pure mapping in `src/lib/deal-import.ts`, `DealImportService`
+  (pipeline choice, stage by name/key, record by email → phone → unique name, optional creation of
+  missing records with the batch tag, skip/update/create on same record + title, no events). Digest
+  emails: `notificationPrefs.digest` (daily default / weekly Mondays / off), `src/lib/digest.ts`
+  (period, windows, email), `DigestService.runDue` from `/api/cron/digests` (every 15 min, 07:00–12:00
+  local, claimed via `Membership.digestSentKey`, empty ones not sent), "Email me one now".
+  `updateNotificationPrefsAction` now merges partial updates.
+- **Next:** billing (provider-agnostic: manual payments / plan limits first), 2FA, booking import,
+  public booking page.
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`

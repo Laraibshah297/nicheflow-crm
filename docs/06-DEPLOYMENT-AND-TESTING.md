@@ -70,6 +70,8 @@ A `staff@nicheflow.dev` user is `STAFF` in `smile-dental` and `torque-garage` fo
    `Authorization: Bearer $CRON_SECRET` automatically when `CRON_SECRET` is set. Any other
    scheduler: `curl -H "Authorization: Bearer $CRON_SECRET" https://app/api/cron/webhooks`.
    Running the daily route more than once a day is safe (`AutomationRun` idempotency).
+   `*/15 * * * *` → `/api/cron/digests` (daily/weekly digest emails, sent between 07:00 and
+   12:00 workspace time; each period goes once per member, so extra runs are harmless).
 
 **Option B — Docker (any VPS / ECS / Fly)**
 Multi-stage `Dockerfile` with `output: "standalone"`; run `prisma migrate deploy` as a release
@@ -99,7 +101,8 @@ so in Settings.
 | REST API | Vitest + test DB | Key auth (revoked/other tenant), idempotent replay and mismatch, partial PATCH, staff visibility through keys |
 | Email / notifications / import | Vitest + test DB | Outbox retries and bounces, notification opt-outs, invite mail, invoice send + share link, import dry run / update mode, rate limiter (`tests/phase9.db.test.ts`) |
 | Reset / quotes / Trash | Vitest + test DB | Reset token single use + expiry + rate limit, session version bump, system mail; client accept/decline (expired, invoices refused, automation task to the owner, notification, actor-less audit); Trash list, restore order, booking conflict on restore, purge (`tests/phase10.db.test.ts`) |
-| E2E | Playwright (`e2e/`) | Forgot → reset password (other session signed out), client accepts a quote from its share link, delete → Trash → restore, staff denied Trash, login, signup → onboarding, records + ⌘K + CSV export, CSV import, invoice email + public share link, assignment → bell, staff permissions, phone layout (no horizontal overflow) |
+| Deal import / digests | Vitest (+ test DB) | Mapping guesses and row parsing, stage matching, digest periods/windows/email (`src/lib/__tests__/phase11.test.ts`); import links by email, creates and reuses new records, in-file and existing duplicates, update moves stage, name ambiguity; digests once per period, 07:00–12:00 window, weekly on Mondays, empty ones claimed not sent, "email me one now" limit (`tests/phase11.db.test.ts`) |
+| E2E | Playwright (`e2e/`) | Deal CSV import into a chosen pipeline, digest preference + "Email me one now", Forgot → reset password (other session signed out), client accepts a quote from its share link, delete → Trash → restore, staff denied Trash, login, signup → onboarding, records + ⌘K + CSV export, CSV import, invoice email + public share link, assignment → bell, staff permissions, phone layout (no horizontal overflow) |
 
 **Running the e2e suite** (needs the seeded database and a production build):
 
@@ -141,5 +144,7 @@ before the suite.
 - [ ] Password reset: the email arrives, the link works once, other devices are signed out
 - [ ] Quote: client accepts from the share link → owner gets a notification; an expired quote can't be accepted
 - [ ] Trash: delete a record with deals → restore it → deals come back; staff don't see Trash
+- [ ] Deal import: a CSV from another CRM into a non-default pipeline → stages and records match; re-import skips everything
+- [ ] Digests: the `/api/cron/digests` schedule runs; a member gets one at ~07:00 their workspace time and none on an empty day
 - [ ] Light and dark mode visually checked on dashboard, board, drawer
 - [ ] Docs in `/docs` updated for any schema/API/blueprint change

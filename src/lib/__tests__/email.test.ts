@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { appBaseUrl, escapeHtml, isEmailAddress, oneLine, renderEmail } from "@/lib/email";
-import { emailEnabled, notificationLabel, readPrefs } from "@/lib/notifications";
+import { emailEnabled, mergePrefs, notificationLabel, readPrefs } from "@/lib/notifications";
 import { getBlueprint } from "@/config/niches";
 
 describe("email rendering", () => {
@@ -44,7 +44,15 @@ describe("notification preferences", () => {
     expect(emailEnabled({ email: { "task.assigned": false } }, "task.assigned")).toBe(false);
     expect(emailEnabled({ email: { "task.assigned": false } }, "task.due")).toBe(true);
     expect(emailEnabled("garbage", "task.due")).toBe(true);
-    expect(readPrefs({ email: { "task.due": false, "made.up": false } })).toEqual({ email: { "task.due": false } });
+    expect(readPrefs({ email: { "task.due": false, "made.up": false } })).toEqual({ email: { "task.due": false }, digest: "daily" });
+  });
+
+  it("digest frequency defaults to daily and partial updates keep the rest", () => {
+    expect(readPrefs({ digest: "weekly" }).digest).toBe("weekly");
+    expect(readPrefs({ digest: "hourly" }).digest).toBe("daily");
+    const stored = { email: { "task.due": false }, digest: "weekly" };
+    expect(mergePrefs(stored, { digest: "off" })).toEqual({ email: { "task.due": false }, digest: "off" });
+    expect(mergePrefs(stored, { email: { "task.assigned": false } })).toEqual({ email: { "task.assigned": false }, digest: "weekly" });
   });
 
   it("labels use the workspace's own words", () => {

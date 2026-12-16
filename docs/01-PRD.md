@@ -125,8 +125,8 @@ not a certified EHR/EMR — clinical notes belong in the practice's clinical sys
 | Quotes & invoices         | Simple line items, status, mark paid (`invoice.paid`), email to client + public share link; clients accept/decline quotes on that link | Online payments (provider-agnostic), PDF templates, tax rules, e-signature |
 | Dashboard                 | Niche KPIs, pipeline chart, trend, my tasks                 | Custom report builder                                |
 | Automations               | Outbound webhooks (HMAC), test payload, delivery log, retry | Native rule builder (if X then Y), WhatsApp templates|
-| Notifications             | In-app bell + per-member email for assignments and due tasks | Digest emails, push, Slack                           |
-| Import/export             | CSV export; CSV import of records with field mapping and duplicate handling | Import of deals/bookings, scheduled imports          |
+| Notifications             | In-app bell + per-member email for assignments and due tasks; daily/weekly digest emails | Push, Slack                                          |
+| Import/export             | CSV export; CSV import of records and of deals (into a pipeline, linking or creating records) with field mapping and duplicate handling | Import of bookings, scheduled imports                |
 | Billing                   | —                                                           | Stripe subscriptions, plan feature gates, white-label|
 
 ## 9. Non-functional requirements
