@@ -15,6 +15,9 @@ export const configRepository = {
       orderBy: [{ target: "asc" }, { position: "asc" }],
     });
   },
+  kpiDefinitions(tenantId: string) {
+    return prisma.kpiDefinition.findMany({ where: { tenantId }, orderBy: { position: "asc" } });
+  },
   bookingResources(tenantId: string) {
     return prisma.tenant
       .findFirst({ where: { id: tenantId }, select: { settings: true } })

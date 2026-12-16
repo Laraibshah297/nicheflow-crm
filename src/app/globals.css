@@ -32,6 +32,9 @@
   --chart-3: #8b5cf6;
   --chart-4: #f59e0b;
   --chart-5: #f43f5e;
+  /* Validated chart series (dataviz validator: lightness band, CVD, ≥3:1 on the card surface) */
+  --viz-1: #65a30d;
+  --viz-2: #0284c7;
   --sidebar: #ffffff;
   --sidebar-foreground: #18181b;
 }
@@ -60,6 +63,8 @@
   --chart-3: #a78bfa;
   --chart-4: #fbbf24;
   --chart-5: #fb7185;
+  --viz-1: #65a30d;
+  --viz-2: #0ea5e9;
   --sidebar: #0d0d0f;
   --sidebar-foreground: #e4e4e7;
 }

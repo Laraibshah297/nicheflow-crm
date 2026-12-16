@@ -128,9 +128,23 @@ type KpiMetric =
   | { kind: "ratio"; numerator: KpiMetric; denominator: KpiMetric };
 ```
 
-`AnalyticsService.compute(ctx, kpiDefs)` compiles each metric into a tenant-scoped Prisma
-aggregate (or a parameterised raw SQL for JSONB sums), runs them in parallel, and caches the
-result (see §5). `weighted_value` = `value × stage.probability / 100`. Formats: `number | currency | percent | days`.
+`kpiMetricSchema` (`src/lib/kpi.ts`) validates every stored definition. `AnalyticsService.kpis`
+hands each one to `analyticsRepository.evaluate`, which compiles it into **one parameterised SQL
+query** (Prisma's aggregate API cannot sum JSONB keys or `value × probability`): tenant scope and
+soft-delete filters are always added, deals join live entities and their stage/pipeline, and every
+user-controlled value (stage keys, custom keys, dates, timezone) is a bind parameter; keys are
+also schema-checked as snake_case before compiling. `weighted_value` = `value × stage.probability / 100`.
+Formats: `number | currency | percent | days`.
+
+- **Time:** periods (`7d`, `30d`, `90d`, `mtd`, `ytd`, `next_7d`, `next_30d`) are resolved in the
+  **tenant timezone** by pure helpers (`periodRange`, DST-safe), then compared as UTC instants.
+  Date-valued custom fields (`due_within_days`, `overdue`) compare against the tenant's local today.
+- **Failure isolation:** an invalid or unrunnable definition becomes an `error` on that one card;
+  the rest of the dashboard still renders. A ratio with a zero denominator shows "—".
+- **Dashboard payload** (`AnalyticsService.dashboard`): KPI results, default-pipeline breakdown
+  (count / value / weighted per stage), and a 30-day trend (new records, new deals, won value per
+  tenant-local day). Cached by `getCachedDashboard` (`src/server/cache/dashboard.ts`); "My tasks"
+  and the setup checklist are per-user and read live.
 
 ### 3.5 Automations
 

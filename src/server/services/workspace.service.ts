@@ -1,5 +1,4 @@
 import { configRepository } from "@/server/repositories/config.repository";
-import { overviewRepository } from "@/server/repositories/overview.repository";
 import { tenantRepository } from "@/server/repositories/tenant.repository";
 import type { FieldTarget, FieldType, FieldValidation, NicheKey } from "@/types/blueprint";
 
@@ -64,31 +63,6 @@ export const WorkspaceService = {
       })),
       bookingResources,
       members: members.map((m) => ({ id: m.id, name: m.user.name ?? m.user.email, role: m.role })),
-    };
-  },
-
-  async getOverview(ctx: TenantScope) {
-    const [counts, totals, pipelines] = await Promise.all([
-      overviewRepository.counts(ctx.tenantId),
-      overviewRepository.stageTotals(ctx.tenantId),
-      configRepository.pipelinesWithStages(ctx.tenantId),
-    ]);
-    const byStage = new Map(totals.map((t) => [t.stageId, t]));
-    return {
-      counts,
-      pipelines: pipelines.map((p) => ({
-        id: p.id,
-        name: p.name,
-        stages: p.stages.map((s) => ({
-          id: s.id,
-          name: s.name,
-          color: s.color,
-          isWon: s.isWon,
-          isLost: s.isLost,
-          count: byStage.get(s.id)?._count._all ?? 0,
-          value: Number(byStage.get(s.id)?._sum.value ?? 0),
-        })),
-      })),
     };
   },
 

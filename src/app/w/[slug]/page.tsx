@@ -1,73 +1,64 @@
-import { CalendarClock, Layers, ListChecks, Users } from "lucide-react";
 import type { Metadata } from "next";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { KpiGrid } from "@/components/dashboard/kpi-grid";
+import { MyTasks } from "@/components/dashboard/my-tasks";
+import { PipelineChart } from "@/components/dashboard/pipeline-chart";
+import { SetupChecklist } from "@/components/dashboard/setup-checklist";
+import { TrendChart } from "@/components/dashboard/trend-chart";
+import { hasRole } from "@/lib/rbac";
 import { createTranslator } from "@/lib/terminology";
 import { requireTenant } from "@/server/auth/context";
-import { WorkspaceService } from "@/server/services/workspace.service";
+import { getCachedDashboard } from "@/server/cache/dashboard";
+import { AnalyticsService } from "@/server/services/analytics.service";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const ctx = await requireTenant((await params).slug);
   return { title: ctx.name };
 }
 
-/** Interim overview (Phase 5 replaces it with the niche KPI dashboard). Every label comes from terminology. */
-export default async function WorkspaceOverview({ params }: { params: Promise<{ slug: string }> }) {
+/**
+ * Niche-adaptive dashboard (PRD §6). KPIs come from the tenant's own KpiDefinitions evaluated by
+ * AnalyticsService (cached 60 s, invalidated on writes); "my tasks" and the checklist are per user.
+ */
+export default async function WorkspaceDashboard({ params }: { params: Promise<{ slug: string }> }) {
   const ctx = await requireTenant((await params).slug);
   const t = createTranslator(ctx.terminology);
-  const { counts, pipelines } = await WorkspaceService.getOverview(ctx);
-  const money = new Intl.NumberFormat("en", { style: "currency", currency: ctx.currency, maximumFractionDigits: 0 });
+  const scope = { tenantId: ctx.tenantId, timezone: ctx.timezone };
+  const isAdmin = hasRole(ctx.role, "ADMIN");
 
-  const stats = [
-    { label: t("entity.plural"), value: counts.entities, icon: Users },
-    { label: `Open ${t("deal.plural", { case: "lower" })}`, value: counts.openDeals, icon: Layers },
-    { label: `${t("booking.plural")} (next 7 days)`, value: counts.upcomingBookings, icon: CalendarClock },
-    { label: `Open ${t("task.plural", { case: "lower" })}`, value: counts.openTasks, icon: ListChecks },
-  ];
+  const [dashboard, tasks, checklist] = await Promise.all([
+    getCachedDashboard(scope),
+    AnalyticsService.myTasks({ ...scope, membershipId: ctx.membershipId }),
+    isAdmin ? AnalyticsService.checklist(scope) : Promise.resolve(null),
+  ]);
+  const showChecklist = checklist && !Object.values(checklist).every(Boolean);
+  const updated = new Intl.DateTimeFormat(undefined, { timeZone: ctx.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(dashboard.generatedAt));
 
   return (
-    <div className="grid gap-8">
-      <div>
-        <p className="text-sm text-muted-foreground">Overview</p>
-        <h1 className="text-3xl font-semibold">{ctx.name}</h1>
+    <div className="grid gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <p className="text-sm text-muted-foreground">Overview</p>
+          <h1 className="text-3xl font-semibold">{ctx.name}</h1>
+        </div>
+        <p className="text-xs text-muted-foreground">Updated {updated} · {ctx.timezone}</p>
       </div>
 
-      <section aria-label="Summary" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {stats.map((s) => (
-          <Card key={s.label} className="gap-2">
-            <CardHeader className="flex-row items-center justify-between">
-              <CardTitle className="text-sm font-medium text-muted-foreground">{s.label}</CardTitle>
-              <s.icon className="size-4 text-primary" aria-hidden />
-            </CardHeader>
-            <CardContent className="font-display text-3xl font-semibold tabular-nums">{s.value}</CardContent>
-          </Card>
-        ))}
-      </section>
+      {showChecklist && <SetupChecklist done={checklist} slug={ctx.slug} t={t} />}
 
-      {pipelines.map((p) => (
-        <section key={p.id} aria-labelledby={`p-${p.id}`} className="grid gap-3">
-          <h2 id={`p-${p.id}`} className="text-lg font-semibold">{p.name}</h2>
-          <div className="flex gap-3 overflow-x-auto pb-2">
-            {p.stages.map((s) => (
-              <div key={s.id} className="w-44 shrink-0 rounded-lg border bg-card p-3">
-                <div className="flex items-center gap-2 text-sm">
-                  <span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: s.color }} />
-                  <span className="truncate">{s.name}</span>
-                </div>
-                <p className="mt-2 font-display text-2xl font-semibold tabular-nums">{s.count}</p>
-                <p className="text-xs text-muted-foreground tabular-nums">{money.format(s.value)}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-      ))}
+      <KpiGrid kpis={dashboard.kpis} currency={ctx.currency} />
 
-      {counts.entities === 0 && (
-        <Card>
-          <CardContent className="py-6 text-center text-muted-foreground">
-            {t.empty("entity")}. The {t("pipeline.singular").toLowerCase()} board ships in the next phase.
-          </CardContent>
-        </Card>
-      )}
+      <div className="grid gap-4 lg:grid-cols-5">
+        <div className="rounded-xl border bg-card p-4 lg:col-span-3">
+          {dashboard.pipeline ? <PipelineChart pipeline={dashboard.pipeline} /> : <p className="text-sm text-muted-foreground">No pipeline yet.</p>}
+        </div>
+        <div className="rounded-xl border bg-card p-4 lg:col-span-2">
+          <MyTasks tasks={tasks} />
+        </div>
+      </div>
+
+      <div className="rounded-xl border bg-card p-4">
+        <TrendChart trend={dashboard.trend} />
+      </div>
     </div>
   );
 }

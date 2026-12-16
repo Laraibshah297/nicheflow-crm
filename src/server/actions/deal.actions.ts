@@ -1,23 +1,25 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import type { ActionResult } from "@/lib/utils";
 import type { DealInput, MoveDealInput, QuickAddDealInput } from "@/lib/validation/deals";
 import { requireTenantForAction } from "@/server/auth/context";
+import { kpiTag } from "@/server/cache/dashboard";
 import { DealService } from "@/server/services/deal.service";
 import { EntityService } from "@/server/services/entity.service";
 import { toActionError } from "./_result";
 
 /** Thin actions: resolve tenant (membership-checked) → service → revalidate → ActionResult. */
-function revalidateWorkspace(slug: string) {
-  revalidatePath(`/w/${slug}`, "layout");
+function revalidateWorkspace(ctx: { slug: string; tenantId: string }) {
+  revalidatePath(`/w/${ctx.slug}`, "layout");
+  revalidateTag(kpiTag(ctx.tenantId));
 }
 
 export async function createDealAction(slug: string, input: DealInput): Promise<ActionResult<{ id: string }>> {
   try {
     const ctx = await requireTenantForAction(slug);
     const deal = await DealService.create(ctx, input);
-    revalidateWorkspace(slug);
+    revalidateWorkspace(ctx);
     return { ok: true, data: { id: deal.id } };
   } catch (e) {
     return toActionError(e);
@@ -28,7 +30,7 @@ export async function updateDealAction(slug: string, id: string, input: DealInpu
   try {
     const ctx = await requireTenantForAction(slug);
     await DealService.update(ctx, String(id), input);
-    revalidateWorkspace(slug);
+    revalidateWorkspace(ctx);
     return { ok: true, data: { id } };
   } catch (e) {
     return toActionError(e);
@@ -46,7 +48,10 @@ export async function moveDealStageAction(
   try {
     const ctx = await requireTenantForAction(slug);
     const { deal, stageChanged } = await DealService.move(ctx, input);
-    if (stageChanged) revalidatePath(`/w/${slug}`, "page");
+    if (stageChanged) {
+      revalidatePath(`/w/${slug}`, "page");
+      revalidateTag(kpiTag(ctx.tenantId));
+    }
     return { ok: true, data: { id: deal.id, stageId: deal.stageId, position: deal.position, status: deal.status, stageChanged } };
   } catch (e) {
     return toActionError(e);
@@ -62,6 +67,7 @@ export async function quickAddDealAction(
     const r = await DealService.quickAdd(ctx, input);
     revalidatePath(`/w/${slug}`, "page");
     revalidatePath(`/w/${slug}/entities`, "page");
+    revalidateTag(kpiTag(ctx.tenantId));
     return { ok: true, data: { id: r.deal.id, entityId: r.entity.id, reusedEntity: r.reusedEntity } };
   } catch (e) {
     return toActionError(e);
@@ -72,7 +78,7 @@ export async function deleteDealAction(slug: string, id: string): Promise<Action
   try {
     const ctx = await requireTenantForAction(slug);
     await DealService.remove(ctx, String(id));
-    revalidateWorkspace(slug);
+    revalidateWorkspace(ctx);
     return { ok: true, data: null };
   } catch (e) {
     return toActionError(e);

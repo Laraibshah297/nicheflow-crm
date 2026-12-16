@@ -144,7 +144,14 @@ src/
   `record-panels.tsx`), record picker. `GET /api/w/[slug]/board` feeds refetches. Pure board state
   helpers in `components/crm/kanban/board-state.ts` are unit-tested. `ownerScope()` applies
   `staffSeesAllRecords=false` to boards, details and edits of both entities and deals.
-- **Next:** Phase 5 KPI dashboard (`AnalyticsService`) → Phase 6 settings
+- **Phase 5 (done):** `AnalyticsService` + `analyticsRepository`: KPI DSL validated by
+  `kpiMetricSchema` and compiled to parameterised SQL (tenant + soft-delete scoped, JSONB custom
+  fields, weighted value), periods resolved in the tenant timezone (`src/lib/kpi.ts`), per-card error
+  isolation. Dashboard at `/w/[slug]`: KPI tiles, default-pipeline bar chart, 30-day trend, "My tasks"
+  (complete inline), setup checklist (ADMIN+). Cached 60 s via `getCachedDashboard`, tag
+  `kpiTag(tenantId)` revalidated by record/deal actions. Chart colours: `--viz-1`/`--viz-2` in
+  `globals.css` (validated pair; every chart has a legend or labels plus a "View as table").
+- **Next:** Phase 6 settings
   (stages, fields, terminology, members/invites, webhooks). Onboarding's "invite team" step lands
   with members management in Phase 6.
 
