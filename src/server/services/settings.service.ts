@@ -39,8 +39,14 @@ export const SettingsService = {
   async general(ctx: ServiceContext) {
     const t = await settingsRepository.general(ctx.tenantId);
     if (!t) throw new NotFoundError("Workspace");
-    const settings = (t.settings ?? {}) as { staffSeesAllRecords?: boolean };
-    return { name: t.name, timezone: t.timezone, currency: t.currency, staffSeesAllRecords: settings.staffSeesAllRecords !== false };
+    const settings = (t.settings ?? {}) as { staffSeesAllRecords?: boolean; bookingResources?: unknown };
+    return {
+      name: t.name,
+      timezone: t.timezone,
+      currency: t.currency,
+      staffSeesAllRecords: settings.staffSeesAllRecords !== false,
+      bookingResources: Array.isArray(settings.bookingResources) ? settings.bookingResources.filter((r): r is string => typeof r === "string") : [],
+    };
   },
 
   async updateGeneral(ctx: ServiceContext, raw: GeneralSettingsInput) {
@@ -49,7 +55,7 @@ export const SettingsService = {
       const before = await settingsRepository.lockTenant(tx, ctx.tenantId);
       if (!before) throw new NotFoundError("Workspace");
       const prevSettings = (before.settings ?? {}) as Record<string, unknown>;
-      const settings = { ...prevSettings, staffSeesAllRecords: input.staffSeesAllRecords };
+      const settings = { ...prevSettings, staffSeesAllRecords: input.staffSeesAllRecords, bookingResources: input.bookingResources };
       await settingsRepository.updateTenant(tx, ctx.tenantId, {
         name: input.name,
         timezone: input.timezone,
@@ -57,7 +63,13 @@ export const SettingsService = {
         settings: settings as Prisma.InputJsonValue,
       });
       const changes = diff(
-        { name: before.name, timezone: before.timezone, currency: before.currency, staffSeesAllRecords: prevSettings.staffSeesAllRecords !== false },
+        {
+          name: before.name,
+          timezone: before.timezone,
+          currency: before.currency,
+          staffSeesAllRecords: prevSettings.staffSeesAllRecords !== false,
+          bookingResources: Array.isArray(prevSettings.bookingResources) ? prevSettings.bookingResources : [],
+        },
         input,
       );
       if (Object.keys(changes).length) await AuditService.record(tx, ctx, { action: "update", resourceType: "Tenant", resourceId: ctx.tenantId, changes });

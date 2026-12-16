@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useNiche } from "@/components/providers/niche-provider";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -11,18 +13,21 @@ import type { GeneralSettings } from "@/server/services/settings.service";
 import { CheckboxField, SettingsSection, StatusLine, fieldError, useRunner } from "./kit";
 
 export function GeneralForm({ slug, initial }: { slug: string; initial: GeneralSettings }) {
+  const { t } = useNiche();
   const [v, setV] = useState(initial);
+  const [resources, setResources] = useState(initial.bookingResources.join("\n"));
   const { run, pending, status } = useRunner();
   const zones = useMemo(() => (typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : []), []);
   const currencies = CURRENCIES.includes(v.currency as never) ? [...CURRENCIES] : [v.currency, ...CURRENCIES];
-  const dirty = JSON.stringify(v) !== JSON.stringify(initial);
+  const resourceList = resources.split("\n").map((r) => r.trim()).filter(Boolean);
+  const dirty = JSON.stringify({ ...v, bookingResources: resourceList }) !== JSON.stringify(initial);
 
   return (
     <form
       className="grid gap-6"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => updateGeneralSettingsAction(slug, v), { success: "Workspace settings saved." });
+        run(() => updateGeneralSettingsAction(slug, { ...v, bookingResources: resourceList }), { success: "Workspace settings saved." });
       }}
     >
       <SettingsSection title="Workspace" description="Name, time zone and currency used across dashboards, KPIs and money fields.">
@@ -49,6 +54,14 @@ export function GeneralForm({ slug, initial }: { slug: string; initial: GeneralS
           checked={v.staffSeesAllRecords}
           onChange={(c) => setV({ ...v, staffSeesAllRecords: c })}
         />
+      </SettingsSection>
+      <SettingsSection
+        title={`${t("booking.singular")} resources`}
+        description={`Chairs, bays, rooms or people that ${t("booking.plural", { case: "lower" })} are made for. Two active ${t("booking.plural", { case: "lower" })} can't use the same resource at the same time.`}
+      >
+        <FormField id="ws-resources" label="One per line" error={fieldError(status, "bookingResources")} hint="Renaming one here doesn't change existing bookings.">
+          <Textarea id="ws-resources" rows={5} value={resources} onChange={(e) => setResources(e.target.value)} className="max-w-md font-mono text-sm" />
+        </FormField>
       </SettingsSection>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={pending || !dirty}>{pending ? "Saving…" : "Save changes"}</Button>

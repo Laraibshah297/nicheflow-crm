@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { setTaskCompletedAction } from "@/server/actions/record.actions";
 import type { MyTask } from "@/server/services/analytics.service";
 
-const WHEN_LABEL = { overdue: "Overdue", today: "Today", soon: "", later: "" } as const;
+const WHEN_LABEL = { overdue: "Overdue", today: "Today", soon: "" } as const;
 
 /** "My tasks": overdue + due in the next 7 days, assigned to the signed-in member. */
 export function MyTasks({ tasks }: { tasks: MyTask[] }) {
@@ -70,6 +70,7 @@ export function MyTasks({ tasks }: { tasks: MyTask[] }) {
                 <span className={cn("flex shrink-0 items-center gap-1 text-xs text-muted-foreground", task.when === "overdue" && "text-destructive", task.when === "today" && "text-foreground")}>
                   {task.when === "overdue" && <AlertCircle className="size-3.5" aria-hidden />}
                   {WHEN_LABEL[task.when] || (task.dueDate ? dateFmt.format(new Date(`${task.dueDate}T00:00:00Z`)) : "")}
+                  {task.dueTime && ` ${task.dueTime}`}
                 </span>
               </li>
             );

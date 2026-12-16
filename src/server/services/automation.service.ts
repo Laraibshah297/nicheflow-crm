@@ -1,3 +1,4 @@
+import { allDayInstant } from "@/lib/tasks";
 import type { Prisma } from "@prisma/client";
 import { matchesConditions } from "@/lib/automation-match";
 import { addDaysIso, todayIn } from "@/lib/kpi";
@@ -23,7 +24,7 @@ import { uniqueKey } from "./settings.service";
 
 type Row = { id: string; key: string; name: string; trigger: unknown; action: unknown };
 type Subject = { entityId?: string | null; dealId?: string | null; ownerId?: string | null };
-type Scope = EventScope & { actorId: string | null };
+type Scope = EventScope & { actorId: string | null; timezone?: string };
 
 const parse = (row: Row) => {
   const trigger = automationTriggerSchema.safeParse(row.trigger);
@@ -42,11 +43,13 @@ async function perform(tx: Tx, scope: Scope, row: Row, action: AutomationActionD
     const r = await enqueueEvent(tx, scope, action.event, { ...data, automation: { key: row.key, name: row.name } });
     return { event: action.event, queued: r.queued };
   }
-  const due = new Date(Date.now() + action.dueInDays * 86_400_000);
+  // All-day task on the local calendar day N days from now (12:00 UTC convention, see lib/tasks).
+  const due = allDayInstant(addDaysIso(todayIn(scope.timezone ?? "UTC"), action.dueInDays));
   const task = await taskRepository.create(tx, scope.tenantId, {
     title: action.title,
     priority: action.priority,
     dueAt: due,
+    dueAllDay: true,
     assigneeId: subject.ownerId ?? scope.actorId,
     entityId: subject.entityId ?? null,
     dealId: subject.dealId ?? null,
@@ -115,6 +118,7 @@ export const AutomationService = {
         niche: a.tenant.nicheKey as NicheKey,
         terminology: a.tenant.terminology as Terminology,
         actorId: null,
+        timezone: a.tenant.timezone,
       };
       for (const r of records) {
         try {

@@ -36,10 +36,58 @@ async function customWhere(tenantId: string, filters: CustomFilter[]): Promise<P
   return out;
 }
 
+export type DealPageParams = {
+  pipelineKey?: string;
+  stageKey?: string;
+  status?: "OPEN" | "WON" | "LOST";
+  entityId?: string;
+  ownerId?: string;
+  filters?: CustomFilter[];
+  cursor?: string;
+  limit: number;
+};
+
 export const dealRepository = {
+  /** REST list: newest first, cursor-paged. */
+  async page(tenantId: string, p: DealPageParams) {
+    const custom = p.filters?.length ? await customWhere(tenantId, p.filters) : [];
+    return prisma.deal.findMany({
+      where: {
+        tenantId,
+        deletedAt: null,
+        entity: { deletedAt: null },
+        ...(p.pipelineKey ? { pipeline: { key: p.pipelineKey } } : {}),
+        ...(p.stageKey ? { stage: { key: p.stageKey } } : {}),
+        ...(p.status ? { status: p.status } : {}),
+        ...(p.entityId ? { entityId: p.entityId } : {}),
+        ...(p.ownerId ? { ownerId: p.ownerId } : {}),
+        ...(custom.length ? { AND: custom } : {}),
+      },
+      include: {
+        pipeline: { select: { id: true, key: true, name: true } },
+        stage: { select: { id: true, key: true, name: true, isWon: true, isLost: true } },
+        entity: { select: { id: true, name: true } },
+        owner: memberSelect,
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: p.limit,
+      ...(p.cursor ? { cursor: { id: p.cursor }, skip: 1 } : {}),
+    });
+  },
+
   /** Scoped lookup. `ownerId` narrows to one owner (staff who only see their own records). */
   findById(tenantId: string, id: string, db: Db = prisma, ownerId?: string) {
     return db.deal.findFirst({ where: { id, tenantId, deletedAt: null, ...(ownerId ? { ownerId } : {}) } });
+  },
+
+  /** A record's deals for pickers (bookings, invoices): open first, then newest. */
+  forEntity(tenantId: string, entityId: string, ownerId?: string) {
+    return prisma.deal.findMany({
+      where: { tenantId, entityId, deletedAt: null, ...(ownerId ? { ownerId } : {}) },
+      select: { id: true, title: true, status: true, value: true },
+      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+      take: 50,
+    });
   },
 
   /** Every open card of one pipeline, in column order. */

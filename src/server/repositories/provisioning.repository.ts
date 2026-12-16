@@ -64,8 +64,10 @@ export const provisioningRepository = {
     return tx.task.createMany({ data: rows.map((r) => ({ ...r, tenantId })) });
   },
 
-  createInvoices(tx: Tx, tenantId: string, rows: Omit<Prisma.InvoiceCreateManyInput, "tenantId">[]) {
-    return tx.invoice.createMany({ data: rows.map((r) => ({ ...r, tenantId })), skipDuplicates: true });
+  async createInvoices(tx: Tx, tenantId: string, rows: Omit<Prisma.InvoiceCreateManyInput, "tenantId" | "currency">[]) {
+    if (!rows.length) return { count: 0 };
+    const t = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
+    return tx.invoice.createMany({ data: rows.map((r) => ({ ...r, tenantId, currency: t.currency })), skipDuplicates: true });
   },
 
   createAuditLog(tx: Tx, tenantId: string, row: Omit<Prisma.AuditLogCreateManyInput, "tenantId">) {

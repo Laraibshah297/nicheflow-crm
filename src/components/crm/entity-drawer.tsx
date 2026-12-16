@@ -147,26 +147,40 @@ function LinkedTab({ entity, fmt }: { entity: EntityDetail; fmt: { currency: str
           <Link href={board({ new: "1", entity: entity.id })}><Plus /> {t.action("new", "deal")}</Link>
         </Button>
       </div>
-      <LinkedSection icon={CalendarDays} title={t("booking.plural")} empty={t.empty("booking")}>
-        {entity.bookings.map((b) => (
-          <li key={b.id} className="flex items-center gap-3 py-2 text-sm">
-            <span className="min-w-0 flex-1 truncate">{b.title}</span>
-            {b.resource && <span className="text-xs text-muted-foreground">{b.resource}</span>}
-            <span className="text-xs text-muted-foreground">{formatDate(b.startsAt, fmt, true)}</span>
-            <Badge variant="outline">{b.status.toLowerCase().replace("_", " ")}</Badge>
-          </li>
-        ))}
-      </LinkedSection>
-      <LinkedSection icon={Receipt} title={`${t("quote.plural")} & ${t("invoice.plural")}`} empty={t.empty("invoice")}>
-        {entity.invoices.map((i) => (
-          <li key={i.id} className="flex items-center gap-3 py-2 text-sm">
-            <span className="flex-1 font-mono text-xs">{i.number}</span>
-            <span className="text-xs text-muted-foreground">{formatDate(i.issuedAt, fmt)}</span>
-            <Badge variant={i.status === "PAID" ? "lime" : "outline"}>{i.status.toLowerCase()}</Badge>
-            <span className="w-24 text-right tabular-nums">{formatMoney(i.total, fmt, 2)}</span>
-          </li>
-        ))}
-      </LinkedSection>
+      <div>
+        <LinkedSection icon={CalendarDays} title={t("booking.plural")} empty={t.empty("booking")}>
+          {entity.bookings.map((b) => (
+            <li key={b.id}>
+              <Link href={`/w/${workspace.slug}/bookings?week=${new Date(b.startsAt).toISOString().slice(0, 10)}&open=${b.id}`} className="flex items-center gap-3 py-2 text-sm hover:text-primary">
+                <span className="min-w-0 flex-1 truncate">{b.title}</span>
+                {b.resource && <span className="text-xs text-muted-foreground">{b.resource}</span>}
+                <span className="text-xs text-muted-foreground">{formatDate(b.startsAt, fmt, true)}</span>
+                <Badge variant="outline">{b.status.toLowerCase().replace("_", " ")}</Badge>
+              </Link>
+            </li>
+          ))}
+        </LinkedSection>
+        <Button asChild size="sm" variant="outline" className="mt-2">
+          <Link href={`/w/${workspace.slug}/bookings?new=1&entity=${entity.id}`}><Plus /> {t.action("new", "booking")}</Link>
+        </Button>
+      </div>
+      <div>
+        <LinkedSection icon={Receipt} title={`${t("quote.plural")} & ${t("invoice.plural")}`} empty={t.empty("invoice")}>
+          {entity.invoices.map((i) => (
+            <li key={i.id}>
+              <Link href={`/w/${workspace.slug}/invoices?open=${i.id}`} className="flex items-center gap-3 py-2 text-sm hover:text-primary">
+                <span className="flex-1 font-mono text-xs">{i.number}</span>
+                <span className="text-xs text-muted-foreground">{formatDate(i.issuedAt, fmt)}</span>
+                <Badge variant={i.status === "PAID" ? "lime" : "outline"}>{i.status.toLowerCase()}</Badge>
+                <span className="w-24 text-right tabular-nums">{formatMoney(i.total, fmt, 2)}</span>
+              </Link>
+            </li>
+          ))}
+        </LinkedSection>
+        <Button asChild size="sm" variant="outline" className="mt-2">
+          <Link href={`/w/${workspace.slug}/invoices?new=1&entity=${entity.id}`}><Plus /> {t.action("new", "invoice")}</Link>
+        </Button>
+      </div>
     </div>
   );
 }

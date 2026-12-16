@@ -21,6 +21,23 @@ export const pipelineRepository = {
     });
   },
 
+  /** A stage by its stable key, within a pipeline (by id). */
+  stageByKey(tenantId: string, pipelineId: string, key: string) {
+    return prisma.pipelineStage.findFirst({ where: { tenantId, pipelineId, key } });
+  },
+
+  /** Pipelines with their stages, for the REST API. */
+  withStages(tenantId: string) {
+    return prisma.pipeline.findMany({
+      where: { tenantId },
+      orderBy: { position: "asc" },
+      select: {
+        id: true, key: true, name: true, isDefault: true,
+        stages: { where: { tenantId }, orderBy: { position: "asc" }, select: { id: true, key: true, name: true, probability: true, isWon: true, isLost: true } },
+      },
+    });
+  },
+
   list(tenantId: string) {
     return prisma.pipeline.findMany({ where: { tenantId }, orderBy: { position: "asc" }, select: { id: true, key: true, name: true } });
   },

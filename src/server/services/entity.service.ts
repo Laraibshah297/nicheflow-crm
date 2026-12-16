@@ -32,7 +32,7 @@ const entityPayload = (e: { id: string; name: string; kind: string; email: strin
 
 export const EntityService = {
   /** List with search, tag, owner and custom-field filters (URL params `f.<key>[.gte|.lte]`). */
-  async list(ctx: ServiceContext, params: Record<string, string | string[] | undefined>) {
+  async list(ctx: ServiceContext, params: Record<string, string | string[] | undefined>, opts: { limit?: number } = {}) {
     const one = (k: string) => (Array.isArray(params[k]) ? params[k]?.[0] : params[k]) as string | undefined;
     const [defs, scope] = await Promise.all([entityDefs(ctx.tenantId), ownerScope(ctx)]);
     const filters = parseCustomFilters(params, defs);
@@ -42,7 +42,7 @@ export const EntityService = {
       ownerId: scope ?? (one("owner") === "me" ? ctx.membershipId : undefined),
       filters,
       cursor: one("cursor"),
-      limit: ENTITY_PAGE_SIZE,
+      limit: opts.limit ?? ENTITY_PAGE_SIZE,
     });
     return {
       total: page.total,
@@ -58,6 +58,7 @@ export const EntityService = {
         customData: (e.customData ?? {}) as Record<string, unknown>,
         owner: memberName(e.owner),
         openDeals: e._count.deals,
+        ownerId: e.ownerId,
         createdAt: e.createdAt,
       })),
     };
@@ -91,7 +92,7 @@ export const EntityService = {
         author: a.author ? (a.author.user.name ?? a.author.user.email) : null, dealTitle: a.deal?.title ?? null,
       })),
       tasks: e.tasks.map((t) => ({
-        id: t.id, title: t.title, dueAt: t.dueAt, completedAt: t.completedAt, priority: t.priority, assignee: memberName(t.assignee),
+        id: t.id, title: t.title, dueAt: t.dueAt, dueAllDay: t.dueAllDay, completedAt: t.completedAt, priority: t.priority, assignee: memberName(t.assignee),
       })),
     };
   },

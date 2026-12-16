@@ -53,6 +53,7 @@ export const TenantService = {
         const summary = await BlueprintService.provision(tx, tenant.id, blueprint, {
           demoData: input.demoData,
           ownerMembershipId: membership.id,
+          timezone: tenant.timezone,
         });
         return { tenant, membership, summary };
       },

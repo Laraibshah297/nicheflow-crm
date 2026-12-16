@@ -113,7 +113,7 @@ run("EntityService (db)", () => {
     await ActivityService.log(dental, { type: "CALL", body: "Called, no answer", entityId: e.id });
     await expect(ActivityService.log(garage, { type: "NOTE", body: "x", entityId: e.id })).rejects.toThrow(/not found/i);
     const task = await TaskService.create(dental, { title: "Call back", dueAt: "2027-01-05", entityId: e.id });
-    expect(task.dueAt?.toISOString()).toBe("2027-01-05T12:00:00.000Z");
+    expect(task.dueAt).toBe("2027-01-05T12:00:00.000Z");
     await expect(TaskService.setCompleted(garage, task.id, true)).rejects.toThrow(/not found/i);
     await TaskService.setCompleted(dental, task.id, true);
     const d = await EntityService.detail(dental, e.id);

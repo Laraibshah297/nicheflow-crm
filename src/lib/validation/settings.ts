@@ -35,6 +35,12 @@ export const generalSettingsSchema = z.object({
   timezone: z.string().trim().refine(isValidTimeZone, "Unknown time zone"),
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "3-letter ISO code, e.g. USD"),
   staffSeesAllRecords: z.boolean(),
+  /** Chairs, bays, rooms… offered in the booking form. Existing bookings keep their value. */
+  bookingResources: z
+    .array(z.string().trim().min(1).max(60))
+    .max(30, "Up to 30 resources")
+    .default([])
+    .refine((r) => new Set(r.map((x) => x.toLowerCase())).size === r.length, "Each resource must be unique"),
 });
 export type GeneralSettingsInput = z.input<typeof generalSettingsSchema>;
 

@@ -18,8 +18,8 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "", icon: "LayoutDashboard", label: { text: "Overview" }, available: true },
   { href: "/entities", icon: "Users", label: { term: "entity", plural: true }, available: true },
   { href: "/pipeline", icon: "Kanban", label: { term: "deal", plural: true }, available: true },
-  { href: "/bookings", icon: "CalendarDays", label: { term: "booking", plural: true }, available: false },
-  { href: "/tasks", icon: "ListChecks", label: { term: "task", plural: true }, available: false },
-  { href: "/invoices", icon: "Receipt", label: { term: "invoice", plural: true }, available: false },
+  { href: "/bookings", icon: "CalendarDays", label: { term: "booking", plural: true }, available: true },
+  { href: "/tasks", icon: "ListChecks", label: { term: "task", plural: true }, available: true },
+  { href: "/invoices", icon: "Receipt", label: { term: "invoice", plural: true }, available: true },
   { href: "/settings", icon: "Settings", label: { text: "Settings" }, minRole: "ADMIN", available: true },
 ];

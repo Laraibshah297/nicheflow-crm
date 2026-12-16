@@ -28,14 +28,19 @@ export const logActivitySchema = z.object({
   dealId: idSchema.optional(),
 }).refine((a) => a.entityId || a.dealId, { message: "Attach to a record", path: ["entityId"] });
 
+export const TASK_PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
+
+/** Due date is a calendar date in the workspace zone; an optional "HH:MM" makes it a timed task. */
 export const createTaskSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(200),
-  dueAt: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal("")]).optional(),
-  priority: z.enum(["LOW", "MEDIUM", "HIGH"]).default("MEDIUM"),
+  description: z.string().trim().max(2000).optional().or(z.literal("")),
+  dueAt: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"), z.literal("")]).optional(),
+  dueTime: z.union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a time"), z.literal("")]).optional(),
+  priority: z.enum(TASK_PRIORITIES).default("MEDIUM"),
   assigneeId: idSchema.optional().or(z.literal("")),
-  entityId: idSchema.optional(),
-  dealId: idSchema.optional(),
-});
+  entityId: idSchema.optional().or(z.literal("")),
+  dealId: idSchema.optional().or(z.literal("")),
+}).refine((t) => !t.dueTime || t.dueAt, { message: "Pick a date for this time", path: ["dueAt"] });
 export type CreateTaskInput = z.input<typeof createTaskSchema>;
 
 export const ENTITY_PAGE_SIZE = 25;

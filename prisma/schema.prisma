@@ -176,6 +176,7 @@ model Tenant {
   memberships       Membership[]
   invitations       Invitation[]
   apiKeys           ApiKey[]
+  idempotencyKeys   ApiIdempotencyKey[]
   pipelines         Pipeline[]
   stages            PipelineStage[]
   fieldDefinitions  CustomFieldDefinition[]
@@ -210,6 +211,7 @@ model Membership {
   assignedBookings Booking[]  @relation("BookingAssignee")
   assignedTasks    Task[]     @relation("TaskAssignee")
   activities       Activity[] @relation("ActivityAuthor")
+  apiKeys          ApiKey[]   @relation("ApiKeyMember")
 
   @@unique([tenantId, userId])
   @@index([userId])
@@ -235,18 +237,41 @@ model Invitation {
 }
 
 model ApiKey {
-  id         String    @id @default(cuid())
-  tenantId   String
-  name       String
-  prefix     String
-  keyHash    String    @unique
-  lastUsedAt DateTime?
-  revokedAt  DateTime?
-  createdAt  DateTime  @default(now())
-  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id              String              @id @default(cuid())
+  tenantId        String
+  name            String
+  prefix          String
+  keyHash         String              @unique
+  /// The member the key acts as. Requests run with that member's current role; removing the
+  /// member deletes their keys.
+  membershipId    String?
+  lastUsedAt      DateTime?
+  revokedAt       DateTime?
+  createdAt       DateTime            @default(now())
+  tenant          Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  membership      Membership?         @relation("ApiKeyMember", fields: [membershipId], references: [id], onDelete: Cascade)
+  idempotencyKeys ApiIdempotencyKey[]
 
   @@index([tenantId])
   @@map("api_keys")
+}
+
+/// REST `Idempotency-Key` replay store (24 h). A row with statusCode = null is in flight.
+model ApiIdempotencyKey {
+  id          String   @id @default(cuid())
+  tenantId    String
+  apiKeyId    String
+  key         String
+  requestHash String
+  statusCode  Int?
+  response    Json?
+  createdAt   DateTime @default(now())
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  apiKey      ApiKey   @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
+  @@unique([apiKeyId, key])
+  @@index([tenantId, createdAt])
+  @@map("api_idempotency_keys")
 }
 
 // ──────────────────── Niche configuration (materialised) ────────────────────
@@ -492,49 +517,62 @@ model Activity {
 }
 
 model Task {
-  id          String       @id @default(cuid())
-  tenantId    String
-  title       String
-  description String?
-  dueAt       DateTime?
-  completedAt DateTime?
-  priority    TaskPriority @default(MEDIUM)
-  assigneeId  String?
-  entityId    String?
-  dealId      String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
-  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  assignee    Membership?  @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  entity      Entity?      @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  deal        Deal?        @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  id            String       @id @default(cuid())
+  tenantId      String
+  title         String
+  description   String?
+  dueAt         DateTime?
+  completedAt   DateTime?
+  priority      TaskPriority @default(MEDIUM)
+  /// true: `dueAt` is a calendar date stored at 12:00 UTC (no time of day). false: an exact instant.
+  dueAllDay     Boolean      @default(true)
+  /// Set when `task.due` was emitted; cleared when dueAt changes or the task is reopened.
+  dueNotifiedAt DateTime?
+  assigneeId    String?
+  entityId      String?
+  dealId        String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assignee      Membership?  @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  entity        Entity?      @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  deal          Deal?        @relation(fields: [dealId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, assigneeId, completedAt, dueAt])
   @@index([tenantId, entityId])
+  @@index([dueAt])
   @@map("tasks")
 }
 
 model Invoice {
-  id        String        @id @default(cuid())
-  tenantId  String
-  kind      InvoiceKind   @default(INVOICE)
-  number    String
-  entityId  String
-  dealId    String?
-  status    InvoiceStatus @default(DRAFT)
+  id            String        @id @default(cuid())
+  tenantId      String
+  kind          InvoiceKind   @default(INVOICE)
+  number        String
+  entityId      String
+  dealId        String?
+  status        InvoiceStatus @default(DRAFT)
   /// [{ description, quantity, unitPrice }]
-  lineItems Json          @default("[]")
-  subtotal  Decimal       @default(0) @db.Decimal(14, 2)
-  tax       Decimal       @default(0) @db.Decimal(14, 2)
-  total     Decimal       @default(0) @db.Decimal(14, 2)
-  issuedAt  DateTime      @default(now())
-  dueAt     DateTime?
-  paidAt    DateTime?
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
-  tenant    Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  entity    Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  deal      Deal?         @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  lineItems     Json          @default("[]")
+  /// ISO-4217, copied from the tenant when the document is created
+  currency      String        @default("USD")
+  /// Percent, e.g. 17.00
+  taxRate       Decimal       @default(0) @db.Decimal(5, 2)
+  subtotal      Decimal       @default(0) @db.Decimal(14, 2)
+  tax           Decimal       @default(0) @db.Decimal(14, 2)
+  total         Decimal       @default(0) @db.Decimal(14, 2)
+  issuedAt      DateTime      @default(now())
+  dueAt         DateTime?
+  paidAt        DateTime?
+  sentAt        DateTime?
+  notes         String?
+  /// Invoice created from an accepted quote
+  sourceQuoteId String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  entity        Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  deal          Deal?         @relation(fields: [dealId], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, kind, number])
   @@index([tenantId, status, issuedAt])

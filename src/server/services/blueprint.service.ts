@@ -1,3 +1,5 @@
+import { allDayInstant } from "@/lib/tasks";
+import { addDaysIso, todayIn, zonedToUtc } from "@/lib/time";
 import type { Prisma } from "@prisma/client";
 import { getBlueprint } from "@/config/niches";
 import { addDays, resolveDemoData } from "@/lib/demo-values";
@@ -9,6 +11,8 @@ import type { NicheBlueprint } from "@/types/blueprint";
 export interface ProvisionOptions {
   /** Seed sample records (the onboarding "Load demo data" toggle). */
   demoData: boolean;
+  /** Workspace IANA zone: demo bookings land at their blueprint hour in local time. */
+  timezone?: string;
   /** Membership that owns demo records + authors demo notes. */
   ownerMembershipId: string;
   /** Injected clock for deterministic tests. */
@@ -119,7 +123,7 @@ export const BlueprintService = {
 
     // 4. Demo records (only into an empty workspace, so retries never duplicate)
     if (opts.demoData && !(await repo.hasEntities(tx, tenantId))) {
-      summary.demo = await seedDemo(tx, tenantId, bp, stageMap, defaultPipelineKey, opts.ownerMembershipId, now);
+      summary.demo = await seedDemo(tx, tenantId, bp, stageMap, defaultPipelineKey, opts.ownerMembershipId, now, opts.timezone ?? "UTC");
     }
 
     await repo.createAuditLog(tx, tenantId, {
@@ -142,6 +146,7 @@ async function seedDemo(
   defaultPipelineKey: string,
   ownerId: string,
   now: Date,
+  tz: string,
 ): Promise<ProvisionSummary["demo"]> {
   const counts = { entities: 0, deals: 0, bookings: 0, invoices: 0 };
   const positionInStage = new Map<string, number>();
@@ -223,8 +228,7 @@ async function seedDemo(
     }
 
     for (const b of e.bookings ?? []) {
-      const start = addDays(now, b.inDays);
-      start.setUTCHours(b.hour, 0, 0, 0);
+      const start = zonedToUtc(addDaysIso(todayIn(tz, now), b.inDays), `${String(b.hour).padStart(2, "0")}:00`, tz);
       await repo.createBooking(tx, tenantId, {
         entityId: entity.id,
         title: b.title,
@@ -243,8 +247,8 @@ async function seedDemo(
   await repo.createInvoices(tx, tenantId, invoices);
   counts.invoices = invoices.length;
   await repo.createTasks(tx, tenantId, [
-    { title: `Review your demo ${bp.terminology.entity.plural.toLowerCase()}`, dueAt: addDays(now, 1), assigneeId: ownerId, priority: "LOW" },
-    { title: "Connect your first webhook (Settings → Webhooks)", dueAt: addDays(now, 3), assigneeId: ownerId, priority: "MEDIUM" },
+    { title: `Review your demo ${bp.terminology.entity.plural.toLowerCase()}`, dueAt: allDayInstant(addDays(now, 1).toISOString().slice(0, 10)), assigneeId: ownerId, priority: "LOW" },
+    { title: "Connect your first webhook (Settings → Webhooks)", dueAt: allDayInstant(addDays(now, 3).toISOString().slice(0, 10)), assigneeId: ownerId, priority: "MEDIUM" },
   ]);
 
   return counts;

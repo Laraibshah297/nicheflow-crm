@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { dueStatus, formatDate, formatFieldValue, relativeTime } from "@/lib/format";
+import { dueLabel, taskDue } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
 import { createTaskAction, logActivityAction, setTaskCompletedAction } from "@/server/actions/record.actions";
 import type { FieldTarget } from "@/types/blueprint";
@@ -181,6 +182,7 @@ export type TaskItem = {
   id: string;
   title: string;
   dueAt: Date | string | null;
+  dueAllDay: boolean;
   completedAt: Date | string | null;
   priority: "LOW" | "MEDIUM" | "HIGH";
   assignee: string | null;
@@ -199,6 +201,7 @@ export function TasksPanel({
   const nav = useDrawerUrl();
   const [title, setTitle] = useState("");
   const [dueAt, setDueAt] = useState("");
+  const [dueTime, setDueTime] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -207,10 +210,11 @@ export function TasksPanel({
     e.preventDefault();
     setError(null);
     startTransition(async () => {
-      const res = await createTaskAction(workspace.slug, { title, dueAt, assigneeId, ...link });
-      if (!res.ok) return setError(res.fieldErrors?.title?.[0] ?? res.error);
+      const res = await createTaskAction(workspace.slug, { title, dueAt, dueTime, assigneeId, ...link });
+      if (!res.ok) return setError(res.fieldErrors?.title?.[0] ?? res.fieldErrors?.dueAt?.[0] ?? res.error);
       setTitle("");
       setDueAt("");
+      setDueTime("");
       nav.refresh();
       onChanged?.();
     });
@@ -226,21 +230,22 @@ export function TasksPanel({
 
   return (
     <div className="grid gap-4">
-      <form onSubmit={add} className="grid gap-2 rounded-lg border bg-card p-3 sm:grid-cols-[1fr_auto_auto_auto]">
+      <form onSubmit={add} className="grid gap-2 rounded-lg border bg-card p-3 sm:grid-cols-[1fr_auto_auto_auto_auto]">
         <label htmlFor="task-title" className="sr-only">{t.action("new", "task")}</label>
         <Input id="task-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`${t.action("add", "task")}…`} />
         <Input aria-label="Due date" type="date" value={dueAt} onChange={(e) => setDueAt(e.target.value)} className="sm:w-40" />
+        <Input aria-label="Due time (optional)" type="time" step={300} value={dueTime} onChange={(e) => setDueTime(e.target.value)} className="sm:w-28" />
         <NativeSelect aria-label="Assignee" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="sm:w-36">
           <option value="">Me</option>
           {config.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </NativeSelect>
         <Button disabled={pending || !title.trim()}><Plus /> Add</Button>
-        {error && <p role="alert" className="text-xs text-destructive sm:col-span-4">{error}</p>}
+        {error && <p role="alert" className="text-xs text-destructive sm:col-span-5">{error}</p>}
       </form>
       <ul className="grid gap-1">
         {tasks.map((task) => {
           const done = Boolean(task.completedAt);
-          const overdue = !done && task.dueAt && new Date(task.dueAt) < new Date();
+          const overdue = !done && taskDue(task.dueAt, task.dueAllDay, workspace.timezone).when === "overdue";
           return (
             <li key={task.id} className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-secondary/60">
               <button
@@ -256,7 +261,7 @@ export function TasksPanel({
               <span className={cn("flex-1 text-sm", done && "text-muted-foreground line-through")}>{task.title}</span>
               {task.priority === "HIGH" && !done && <Badge variant="outline" className="text-destructive">High</Badge>}
               <span className={cn("text-xs text-muted-foreground", overdue && "text-destructive")}>
-                {task.dueAt ? formatDate(task.dueAt, { timezone: "UTC" }) : "No date"}
+                {dueLabel(task.dueAt, task.dueAllDay, workspace.timezone)}
               </span>
               <span className="hidden w-24 truncate text-right text-xs text-muted-foreground sm:block">{task.assignee}</span>
             </li>

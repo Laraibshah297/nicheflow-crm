@@ -161,8 +161,18 @@ src/
   (via `after()`) in any action that emits events. Automations run inside the emitting transaction;
   `date_field_due` runs from `/api/cron/daily` with `AutomationRun` idempotency. Cron routes need
   `Bearer CRON_SECRET`.
-- **Next:** bookings/appointments module (emits `appointment.*`), tasks page, invoices, REST API v1
-  with API keys.
+- **Phase 7 (done):** Bookings (`/w/[slug]/bookings`: week calendar + list, wall-clock times in the
+  tenant zone via `src/lib/time.ts`, resource/assignee conflict checks under an advisory lock,
+  `appointment.scheduled/updated/cancelled`). Tasks page (`/w/[slug]/tasks`: open/completed,
+  assignee filter, quick add, drawer; all-day vs timed due dates, `src/lib/tasks.ts`) and `task.due`
+  queued by `/api/cron/webhooks` (`dueNotifiedAt` once per due date). Quotes & invoices
+  (`/w/[slug]/invoices`: line items, cents math in `src/lib/invoices.ts`, per-kind numbering, status
+  transitions, PAID/VOID need `invoices.settle`, quote → invoice, print view at
+  `/print/[slug]/invoices/[id]`, OVERDUE via `/api/cron/daily`, `invoice.paid`). REST API v1
+  (`src/app/api/v1/**` → `apiRoute()` → `RestService`): keys in Settings → API (ADMIN+), acting as
+  their creator; rate limit, `Idempotency-Key`, RFC 7807 errors — see `docs/05`.
+- **Next:** reports/exports (CSV), global search, notifications/email (task reminders, invoice
+  sending), soft-delete purge, shared rate-limit store, Playwright suite in CI.
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`

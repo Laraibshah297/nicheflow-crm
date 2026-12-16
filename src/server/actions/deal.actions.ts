@@ -98,3 +98,13 @@ export async function searchEntitiesAction(slug: string, q: string): Promise<Act
     return toActionError(e);
   }
 }
+
+/** Deals of one record, for the booking and invoice forms. */
+export async function entityDealsAction(slug: string, entityId: string): Promise<ActionResult<{ id: string; title: string; status: string; value: number }[]>> {
+  try {
+    const ctx = await requireTenantForAction(slug);
+    return { ok: true, data: await DealService.forEntity(ctx, String(entityId).slice(0, 40)) };
+  } catch (e) {
+    return toActionError(e);
+  }
+}

@@ -260,7 +260,42 @@ NicheFlow ──(appointment.scheduled)──► n8n Webhook node ─► verify 
      └── n8n HTTP node → NicheFlow REST /api/v1 (API key) to log Activity "WhatsApp sent"
 ```
 Inbound: `/api/v1/*` with workspace API keys (`Authorization: Bearer nf_live_...`, hashed at
-rest) lets n8n create leads, log activities, and update fields.
+rest) lets n8n create leads, log activities, update fields, book appointments and add tasks.
+
+### 6.4 REST API v1
+Route handlers stay thin: `apiRoute()` in `src/server/api/http.ts` authenticates the key
+(`ApiKeyService.authenticate` → an `ApiContext` that is a normal `ServiceContext` for the key's
+creator, with their current role), applies the per-key rate limit, body/JSON checks and
+`Idempotency-Key` replay, maps `ApiError`/`ZodError`/service errors to RFC 7807 responses, and after a
+write revalidates the KPI tag and kicks the webhook dispatcher. `RestService` adapts the wire format
+(cursor pages, `custom[...]` filters, partial PATCH merges, stage keys, wall-clock dates) onto the
+same domain services the UI uses, so RBAC, visibility, audit and events are identical for both
+entry points. Tenancy comes only from the key.
+
+### 6.5 Scheduled events
+`/api/cron/webhooks` (every minute) first claims due tasks (`taskRepository.claimDue`, SKIP
+LOCKED, sets `dueNotifiedAt`) and queues `task.due` — timed tasks 1 h ahead, all-day tasks at 09:00
+in the tenant zone — then drains the outbox. `/api/cron/daily` flips SENT invoices whose due date
+has passed in the tenant's calendar to OVERDUE, runs `date_field_due` automations and purges
+idempotency records older than 24 h.
+
+## 6a. Bookings, tasks and invoices
+
+- **Bookings.** Forms take a wall-clock date + time in the workspace zone; `zonedToUtc`
+  (`src/lib/time.ts`) converts once on the server. Overlap checks (same resource, or same assignee,
+  among SCHEDULED/CONFIRMED/COMPLETED) run under a per-tenant `pg_advisory_xact_lock`, so two
+  concurrent bookings cannot both pass. The week calendar lays out overlapping blocks in columns
+  (`src/lib/calendar-layout.ts`). Status/time changes emit `appointment.updated`, cancellations
+  `appointment.cancelled`.
+- **Tasks.** A task is all-day (stored at 12:00 UTC of its date, so it is the same calendar day in
+  every zone from UTC−11 to UTC+11) or timed (exact instant). `taskDue`/`dueLabel` in
+  `src/lib/tasks.ts` decide overdue/today in the tenant zone for every list.
+- **Quotes & invoices.** One `Invoice` model with `kind`. Totals are computed in integer cents
+  from line items (`src/lib/invoices.ts`), never trusted from the client. Numbers come from the
+  highest existing number + 1 under an advisory lock per tenant + kind. Status moves follow
+  `INVOICE_TRANSITIONS`; PAID and VOID need `invoices.settle` (MANAGER+). An accepted quote converts
+  once into a draft invoice. `/print/[slug]/invoices/[id]` renders outside the app shell, always
+  light, for the browser's print-to-PDF.
 
 ## 7. Auth
 

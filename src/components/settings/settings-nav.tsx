@@ -12,6 +12,7 @@ export const SETTINGS_TABS = [
   { href: "/members", label: "Members" },
   { href: "/webhooks", label: "Webhooks" },
   { href: "/automations", label: "Automations" },
+  { href: "/api", label: "API" },
 ] as const;
 
 export function SettingsNav({ slug }: { slug: string }) {

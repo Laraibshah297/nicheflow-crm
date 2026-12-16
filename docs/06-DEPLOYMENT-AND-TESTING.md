@@ -58,8 +58,10 @@ A `staff@nicheflow.dev` user is `STAFF` in `smile-dental` and `torque-garage` fo
 1. Set env vars; `DATABASE_URL` with pooling (`?pgbouncer=true&connection_limit=1`) and
    `DIRECT_URL` for migrations.
 2. Build command: `prisma migrate deploy && next build`.
-3. Vercel Cron: `* * * * *` → `/api/cron/webhooks`, `0 3 * * *` → `/api/cron/daily`
-   (date-field automations; soft-delete purge is not built yet). Vercel sends
+3. Vercel Cron: `* * * * *` → `/api/cron/webhooks` (queues `task.due`, then dispatches),
+   `0 3 * * *` → `/api/cron/daily` (overdue invoices, date-field automations, idempotency-key
+   purge; soft-delete purge is not built yet). The `task.due` sweep only fires within the
+   1-minute window if the webhooks cron really runs every minute. Vercel sends
    `Authorization: Bearer $CRON_SECRET` automatically when `CRON_SECRET` is set. Any other
    scheduler: `curl -H "Authorization: Bearer $CRON_SECRET" https://app/api/cron/webhooks`.
    Running the daily route more than once a day is safe (`AutomationRun` idempotency).
@@ -67,6 +69,10 @@ A `staff@nicheflow.dev` user is `STAFF` in `smile-dental` and `torque-garage` fo
 **Option B — Docker (any VPS / ECS / Fly)**
 Multi-stage `Dockerfile` with `output: "standalone"`; run `prisma migrate deploy` as a release
 step; run the webhook dispatcher as a second process (`node dist/worker.js`) instead of cron.
+
+**API rate limit:** 600 requests/min per key, counted in memory **per instance**. With several
+instances (Vercel functions scale out) the effective limit is higher; back `rateLimit()` in
+`src/server/api/http.ts` with Redis/Upstash before relying on it.
 
 **Backups:** daily snapshots + PITR (7–30 days). **Monitoring:** Sentry, uptime check on
 `/api/health` (DB ping), alert on `webhook_deliveries` FAILED rate.
@@ -79,6 +85,7 @@ step; run the webhook dispatcher as a second process (`node dist/worker.js`) ins
 | Lib | Vitest | `buildCustomDataSchema` per field type; `t()` terminology; RBAC `hasRole`; HMAC sign/verify; fractional positions |
 | Services | Vitest + test DB | Provisioning idempotency; moveDeal won/lost side-effects; outbox rows created in tx; KPI DSL compile |
 | Tenant isolation | Vitest + test DB | Two tenants; every repository method called with tenant A's id never returns/mutates tenant B rows |
+| REST API | Vitest + test DB | Key auth (revoked/other tenant), idempotent replay and mismatch, partial PATCH, staff visibility through keys |
 | E2E | Playwright | Signup → onboarding (each niche) → board drag → drawer edit → add custom field → webhook test |
 
 Test DB: `DATABASE_URL` pointing to `nicheflow_test`; `prisma migrate reset --force --skip-seed`
@@ -93,6 +100,7 @@ before the suite.
 - [ ] Kanban: drag between stages, drag rejected (simulate 500) rolls back
 - [ ] Staff cannot reach Settings → Pipelines/Fields/Webhooks (403 + hidden nav)
 - [ ] Cross-tenant: changing slug in URL to a workspace you're not a member of → 404
+- [ ] REST: `GET /api/v1/me` with a fresh key; replayed POST returns `Idempotent-Replayed`
 - [ ] Webhook test payload received in n8n; signature verifies; redeliver works
 - [ ] Light and dark mode visually checked on dashboard, board, drawer
 - [ ] Docs in `/docs` updated for any schema/API/blueprint change

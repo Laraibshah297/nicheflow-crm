@@ -19,26 +19,44 @@ type ActionResult<T> =
 ```
 
 ### REST
-- Base: `/api/v1`. JSON only. `Authorization: Bearer nf_live_<32 chars>`. Key → tenant (the key
-  determines the tenant; no tenant id in the URL).
-- Errors: RFC 7807-style `{ "type", "title", "status", "detail", "errors": { field: [msg] } }`.
-- Idempotency: `Idempotency-Key` header on POST (stored 24 h, replays the first response).
-- Rate limit: 600 req/min per key → `429` with `Retry-After`.
-- Timestamps ISO 8601 UTC; money as decimal strings (`"1250.00"`).
+- Base: `/api/v1`. JSON only (`Content-Type: application/json`, bodies ≤ 256 KB).
+  `Authorization: Bearer nf_live_<32 chars>`. The key determines the tenant (no tenant id in URLs)
+  and acts as the member who created it, with that member's **current** role and visibility
+  (removing the member deletes the key). Keys are created in Settings → API (ADMIN+, ≤ 10 active),
+  shown once, stored as SHA-256 + a 12-char display prefix; `lastUsedAt` is updated at most once a
+  minute.
+- Errors: RFC 7807 `application/problem+json`
+  `{ "type", "title", "status", "detail", "errors": [{ "field", "message" }] }` —
+  400 bad query/JSON · 401 missing/invalid/revoked key · 403 role ·
+  404 not found **or another tenant's id** · 409 conflict / idempotent request in flight ·
+  413 body too large · 415 not JSON · 422 validation (incl. booking clashes) · 429 rate limited.
+- Idempotency: `Idempotency-Key` (1–255 printable ASCII) on POST. The first **successful**
+  response is stored for 24 h and replayed with `Idempotent-Replayed: true`; the same key with a
+  different method/path/body → 422; while the first request is still running → 409. Failed requests
+  release the key so a corrected retry can reuse it. Records are purged by the daily cron.
+- Rate limit: 600 requests/min per key, fixed 60 s window, **per server instance** (in memory);
+  every response carries `X-RateLimit-Limit/Remaining/Reset`, a 429 adds `Retry-After`. Put a shared
+  store (Redis) behind `rateLimit()` in `src/server/api/http.ts` when running several instances.
+- Writes run through the same services as the UI (RBAC, visibility, audit, events), then queue a
+  webhook dispatch via `after()` and revalidate the dashboard KPI cache.
+- Timestamps ISO 8601 UTC; money as decimal strings (`"1250.00"`); calendar dates `YYYY-MM-DD`;
+  booking/task wall-clock times (`date` + `startTime`, `dueDate` + `dueTime`) are in the workspace
+  time zone (`GET /me` → `workspace.timezone`).
 
-### Pagination, filtering, sorting
-Cursor pagination (stable under inserts):
+### Pagination, filtering
+Cursor pagination (newest first, stable under inserts):
 ```
-GET /api/v1/entities?limit=50&cursor=eyJpZCI6...&sort=-createdAt
+GET /api/v1/entities?limit=50&cursor=<id from nextCursor>
   &q=ali                       # name/email/phone search
-  &tags=vip,wholesale
-  &ownerId=usr_123
+  &tag=vip&owner=me
   &custom[insurance_provider]=Jubilee
   &custom[next_recall_date][lte]=2027-01-31
-→ { "data": [...], "pageInfo": { "nextCursor": "…", "hasMore": true } }
+→ { "data": [...], "nextCursor": "…" | null, "total": 123 }
 ```
-`custom[...]` keys are validated against the tenant's `filterable` field definitions;
-operators: `eq` (default), `in`, `gte`, `lte`, `contains`. Max `limit` 100.
+`custom[key]` / `custom[key][gte|lte]` are translated to the app's `f.<key>[.op]` filters and
+whitelisted to the tenant's `filterable` field definitions (unknown keys are ignored); equality is
+`eq` for select/boolean, `contains` for multiselect, case-insensitive `icontains` for text.
+`limit` 1–100 (default 25), otherwise 400.
 
 ## 2. Shared Zod schemas (`src/lib/validation/*`)
 
@@ -118,9 +136,18 @@ export const webhookEndpointSchema = z.object({
 | `quickAddDealAction` | STAFF | `quickAddDealSchema` (`{ stageId, name, phone?, value? }`) | `{ id, entityId, reusedEntity }` |
 | `deleteDealAction` | MANAGER | `{ id }` | void (soft) |
 | `searchEntitiesAction` | STAFF | `q` | `{ id, name, phone }[]` (record picker, max 10) |
-| `createBookingAction` | STAFF | `bookingInputSchema` | `Booking` |
+| `createBookingAction` / `updateBookingAction` | STAFF | `bookingInputSchema` (wall-clock `date` + `startTime` in the workspace zone, `durationMinutes` 5–720, `resource` from Settings → General when that list is non-empty) | `{ id }` — overlapping SCHEDULED/CONFIRMED/COMPLETED bookings on the same resource or assignee are rejected under a per-tenant advisory lock |
+| `setBookingStatusAction` | STAFF | `(id, status)` | void — re-activating a cancelled/no-show booking re-checks conflicts |
+| `deleteBookingAction` | MANAGER | id | void (soft; emits `appointment.cancelled` with `reason: "deleted"`) |
+| `entityDealsAction` | STAFF | entityId | deal picker options for that record |
 | `logActivityAction` | STAFF | `{ type, body, entityId?, dealId? }` | `Activity` |
-| `createTaskAction` / `completeTaskAction` | STAFF | `{ title, dueAt?, assigneeId?, entityId?, dealId? }` | `Task` |
+| `createTaskAction` / `updateTaskAction` | STAFF | `createTaskSchema`: `{ title, description?, dueAt?: date, dueTime?: "HH:MM", priority, assigneeId?, entityId?, dealId? }` — no time ⇒ all-day | `{ id }` — staff cannot reassign other people's tasks |
+| `setTaskCompletedAction` / `deleteTaskAction` | STAFF / MANAGER or assignee | `(id, completed)` / id | void |
+| `createInvoiceAction` / `updateInvoiceAction` | STAFF | `invoiceInputSchema`: `{ kind: INVOICE\|QUOTE, entityId, dealId?, issuedAt, dueAt?, taxRate, lineItems[1..100]{ description, quantity, unitPrice }, notes? }` | `{ id }` — update only while DRAFT |
+| `setInvoiceStatusAction` | STAFF (SENT/ACCEPTED) · MANAGER (`invoices.settle`: PAID/VOID) | `(id, status)` | `{ status }` — PAID emits `invoice.paid` |
+| `convertQuoteAction` | STAFF | quote id (ACCEPTED, once) | `{ id }` of the new DRAFT invoice |
+| `deleteInvoiceAction` | MANAGER | id (DRAFT only — otherwise void it) | void |
+| `createApiKeyAction` / `revokeApiKeyAction` | ADMIN (`settings.api`) | `{ name }` / id | `{ id, name, prefix, key }` (key shown once) / void |
 | `updateGeneralSettingsAction` | ADMIN | `generalSettingsSchema` (name, timezone, currency, staffSeesAllRecords) | void |
 | `renamePipelineAction` | ADMIN | `{ pipelineId, name }` | void |
 | `upsertStageAction` | ADMIN | `stageInputSchema` (`id?`, pipelineId, name, color, probability, isWon/isLost) | `{ id, key, reclassified }` — key derived once, never changes; won ⇒ 100 %, lost ⇒ 0 %; changing outcome re-syncs deal status |
@@ -149,8 +176,9 @@ then lands on Settings → Members.
 
 **Cron routes** (`Authorization: Bearer $CRON_SECRET`, timing-safe compare; 401 otherwise, also
 while the secret is still the `replace-me` placeholder):
-`GET|POST /api/cron/webhooks` → dispatcher (up to 8 batches); `GET|POST /api/cron/daily` →
-`date_field_due` automations, then a dispatch.
+`GET|POST /api/cron/webhooks` (every minute) → queue `task.due` events, then the dispatcher (up to
+8 batches); `GET|POST /api/cron/daily` → mark SENT invoices past their due date OVERDUE (tenant
+calendar), `date_field_due` automations, purge idempotency records older than 24 h, then a dispatch.
 
 Internal (session-authenticated, not part of the public API): `GET /api/w/:slug/board` returns
 the Kanban DTO for `?pipeline`, `?q`, `?owner=me`, `?f.<key>` — the board's TanStack Query refetch
@@ -165,18 +193,24 @@ fields — such cards show "Needs details" until completed.
 
 ## 4. REST API v1
 
-| Method & path | Scope | Notes |
-| --- | --- | --- |
-| `GET /entities` · `POST /entities` | read / write | list/filter; create (fires `entity.created` + `lead.created` when `source=lead`) |
-| `GET/PATCH/DELETE /entities/:id` | read / write | PATCH merges `customData` |
-| `GET /entities/lookup?phone=&email=` | read | exact match — used by WhatsApp bots |
-| `GET /deals` · `POST /deals` | read / write | filter `pipelineKey`, `stageKey`, `status`, `custom[...]` |
-| `PATCH /deals/:id` · `POST /deals/:id/move` | write | move body `{ stageKey }` (keys are friendlier for no-code tools) |
-| `GET /bookings?from=&to=` · `POST /bookings` | read / write | |
-| `POST /activities` | write | log "WhatsApp sent", call outcomes, etc. |
-| `POST /tasks` · `PATCH /tasks/:id` | write | |
-| `GET /config` | read | terminology, pipelines+stages, field definitions — lets n8n build dynamic forms |
-| `GET /webhooks/events` | read | event catalogue + sample payloads |
+Route handlers in `src/app/api/v1/**` wrap `apiRoute()` (`src/server/api/http.ts`) and call
+`RestService` (`src/server/services/rest.service.ts`), a thin adapter over the domain services.
+
+| Method & path | Notes |
+| --- | --- |
+| `GET /me` | workspace (slug, name, niche, currency, timezone), member (id, role), key, terminology |
+| `GET /pipelines` | pipelines with stage keys, probabilities, won/lost flags |
+| `GET /entities` · `POST /entities` | list (see filters above) · create (`{ name, kind?, email?, phone?, tags?, ownerId?, customData }`, fires `entity.created`) |
+| `GET /entities/:id` · `PATCH /entities/:id` | PATCH is partial: omitted fields keep their value, `customData` merges per key |
+| `GET /deals` · `POST /deals` | filter `pipeline`, `stage` (keys), `status=OPEN\|WON\|LOST`, `entityId`, `owner=me`, `custom[...]`; create with `stageId` or `pipelineKey` + `stageKey` (default pipeline / first stage) |
+| `GET /deals/:id` · `PATCH /deals/:id` | partial; `stageKey` moves the deal with the same activity/audit/events as a board move |
+| `POST /activities` | `{ type: NOTE\|CALL\|EMAIL\|MEETING, body, entityId?, dealId? }` |
+| `GET /bookings?from=&to=&entityId=` · `POST /bookings` | range ≤ 62 days (default next 7); create with `date`, `startTime`, `durationMinutes`, `resource?`, `assigneeId?` |
+| `GET /bookings/:id` · `PATCH /bookings/:id` | partial (reschedule, `status`, notes…); conflicts re-checked |
+| `GET /tasks` · `POST /tasks` | `status=open\|done`, `assignee=me\|<id>`, `entityId`, `dealId`; create with `dueDate`, optional `dueTime` |
+| `GET /invoices` · `GET /invoices/:id` | read-only in v1; `kind`, `status`, `entityId`, `dealId`; same shape as the `invoice.paid` payload |
+
+Not in v1 yet: DELETE endpoints, `/entities/lookup`, `/config` field definitions, invoice writes.
 
 ## 5. Outbound webhooks
 
@@ -190,10 +224,11 @@ fields — such cards show "Needs details" until completed.
 | `deal.created` | deal created | `deal`, `entity`, `stage` |
 | `stage.changed` | deal moved to another stage | `deal`, `entity`, `fromStage`, `toStage`, `movedBy` |
 | `deal.won` / `deal.lost` | moved into an `isWon` / `isLost` stage | `deal`, `entity`, `stage` |
-| `appointment.scheduled` | *(not emitted yet — bookings module)* booking created (label follows terminology in `meta.terms`) | `booking`, `entity`, `assignee` |
-| `appointment.updated` / `appointment.cancelled` | booking changed / cancelled | `booking`, `changes` |
-| `task.due` | task due within 1 h (cron) — *not emitted yet* | `task` |
-| `invoice.paid` | invoice status → PAID — *not emitted yet* | `invoice`, `entity` |
+| `appointment.scheduled` | booking created (label follows terminology in `meta.terms`) | `booking`, `entity`, `deal`, `assignee` |
+| `appointment.updated` | booking moved, edited or status changed (not to CANCELLED) | `booking`, `entity`, `deal`, `assignee`, `changes` |
+| `appointment.cancelled` | status → CANCELLED, or booking deleted (`reason: "deleted"`) | same as above |
+| `task.due` | once per due date (re-armed when it changes): timed tasks 1 h before, all-day tasks at 09:00 workspace time; every-minute cron; webhooks only (no automations) | `task` (`dueAt`, `allDay`, …), `assignee`, `entity`, `deal` |
+| `invoice.paid` | invoice SENT/OVERDUE → PAID | `invoice` (decimal-string amounts, `lineItems`), `entity`, `deal` |
 | `date_field.due` (+ niche aliases `recall.due`, `service.due`, `follow_up.due`, `deadline.approaching`) | automation `date_field_due` fires | `entity` or `deal`, `field`, `dueDate` |
 
 ### Envelope

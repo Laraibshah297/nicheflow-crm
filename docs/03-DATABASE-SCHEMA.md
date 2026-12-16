@@ -45,7 +45,8 @@ Conventions: `id` = `cuid()` text; `createdAt`/`updatedAt` on everything; tables
 | `Tenant`          | name, slug (unique), nicheKey, nicheVersion, terminology JSONB, customBlueprint JSONB?, currency, timezone, country, settings JSONB, deletedAt | The "workspace" |
 | `Membership`      | tenantId, userId, role (`OWNER/ADMIN/MANAGER/STAFF`) — unique(tenantId,userId)                     | |
 | `Invitation`      | tenantId, email, role, tokenHash (unique), tokenEnc?, invitedById, expiresAt, acceptedAt           | Token looked up by SHA-256 hash; `tokenEnc` (AES-GCM) lets admins copy the link again until accepted, then cleared |
-| `ApiKey`          | tenantId, name, prefix, keyHash (unique), lastUsedAt, revokedAt                                    | For n8n inbound calls |
+| `ApiKey`          | tenantId, membershipId (creator; cascade on removal), name, prefix (first 12 chars), keyHash SHA-256 (unique), lastUsedAt, revokedAt | REST API v1; acts with the creator's current role |
+| `ApiIdempotencyKey` | tenantId, apiKeyId, key — unique(apiKeyId,key), requestHash, statusCode? (null while in flight), response JSONB?, createdAt — index(tenantId,createdAt) | `Idempotency-Key` replay for 24 h, purged by the daily cron |
 
 ### Niche configuration (materialised from blueprint)
 | Model                   | Key columns                                                                                                   |
@@ -63,8 +64,8 @@ Conventions: `id` = `cuid()` text; `createdAt`/`updatedAt` on everything; tables
 | `Deal`     | tenantId, pipelineId, stageId, entityId, title, value Decimal(14,2), status (`OPEN/WON/LOST`), position float, ownerId?, expectedCloseAt, closedAt, customData JSONB, deletedAt |
 | `Booking`  | tenantId, entityId, dealId?, title, startsAt, endsAt, resource, status (`SCHEDULED/CONFIRMED/COMPLETED/CANCELLED/NO_SHOW`), assigneeId?, customData JSONB, deletedAt |
 | `Activity` | tenantId, type (`NOTE/CALL/EMAIL/MEETING/STAGE_CHANGE/SYSTEM`), entityId?, dealId?, authorId?, body, meta JSONB, occurredAt |
-| `Task`     | tenantId, title, description, dueAt, completedAt, priority, assigneeId?, entityId?, dealId? |
-| `Invoice`  | tenantId, kind (`QUOTE/INVOICE`), number — unique(tenantId,kind,number), entityId, dealId?, status (`DRAFT/SENT/ACCEPTED/PAID/VOID/OVERDUE`), lineItems JSONB, subtotal, tax, total Decimal, issuedAt, dueAt, paidAt |
+| `Task`     | tenantId, title, description, dueAt, dueAllDay (all-day dates stored at 12:00 UTC of the calendar date), dueNotifiedAt (set when `task.due` was queued; cleared when `dueAt` changes), completedAt, priority, assigneeId?, entityId?, dealId? |
+| `Invoice`  | tenantId, kind (`QUOTE/INVOICE`), number — unique(tenantId,kind,number), entityId, dealId?, status (`DRAFT/SENT/ACCEPTED/PAID/VOID/OVERDUE`), currency (copied from the tenant at creation), lineItems JSONB `[{description, quantity, unitPrice}]`, taxRate Decimal(5,2), subtotal, tax, total Decimal (computed in integer cents), issuedAt, dueAt, sentAt, paidAt, notes, sourceQuoteId? (a quote converts once — checked by the service under the numbering lock) | Numbers `INV-1001` / `Q-1001`, allocated under a per-tenant+kind advisory lock |
 
 ### Integration & audit
 | Model             | Key columns |

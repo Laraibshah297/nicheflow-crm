@@ -115,6 +115,48 @@ async function assertMember(tx: Tx, ctx: ServiceContext, membershipId: string | 
 }
 
 export const DealService = {
+  /** REST list: `pipeline`, `stage` (keys), `status`, `entityId`, `f.<key>[.op]` custom filters. */
+  async page(ctx: ServiceContext, params: Params, p: { cursor?: string; limit: number }) {
+    const [defs, scope] = await Promise.all([dealDefs(ctx.tenantId), ownerScope(ctx)]);
+    const status = one(params, "status");
+    const rows = await dealRepository.page(ctx.tenantId, {
+      pipelineKey: one(params, "pipeline")?.slice(0, 60),
+      stageKey: one(params, "stage")?.slice(0, 60),
+      status: status === "OPEN" || status === "WON" || status === "LOST" ? status : undefined,
+      entityId: one(params, "entityId")?.slice(0, 40),
+      ownerId: scope ?? (one(params, "owner") === "me" ? ctx.membershipId : undefined),
+      filters: parseCustomFilters(params, defs),
+      cursor: p.cursor,
+      limit: p.limit + 1,
+    });
+    const page = rows.slice(0, p.limit);
+    return {
+      items: page.map((d) => ({
+        id: d.id, title: d.title, value: d.value.toFixed(2), status: d.status,
+        pipeline: d.pipeline, stage: d.stage, entity: d.entity, owner: d.owner ? { id: d.owner.id, name: memberName(d.owner) } : null,
+        expectedCloseAt: d.expectedCloseAt?.toISOString().slice(0, 10) ?? null, closedAt: d.closedAt?.toISOString() ?? null,
+        customData: (d.customData ?? {}) as Record<string, unknown>, createdAt: d.createdAt.toISOString(), updatedAt: d.updatedAt.toISOString(),
+      })),
+      nextCursor: rows.length > p.limit ? (page[page.length - 1]?.id ?? null) : null,
+    };
+  },
+
+  /** Stage id from stable keys: `stageKey` within `pipelineKey` (default pipeline when omitted; first stage when no stageKey). */
+  async resolveStage(ctx: ServiceContext, p: { pipelineKey?: string; pipelineId?: string; stageKey?: string }) {
+    const pipelines = await pipelineRepository.withStages(ctx.tenantId);
+    const pipeline = p.pipelineId
+      ? pipelines.find((x) => x.id === p.pipelineId)
+      : p.pipelineKey
+        ? pipelines.find((x) => x.key === p.pipelineKey)
+        : (pipelines.find((x) => x.isDefault) ?? pipelines[0]);
+    if (!pipeline) throw new ValidationError(`Unknown pipeline "${p.pipelineKey ?? ""}".`);
+    const stage = p.stageKey ? pipeline.stages.find((s) => s.key === p.stageKey) : pipeline.stages[0];
+    if (!stage) throw new ValidationError(`Unknown stage "${p.stageKey ?? ""}" in pipeline "${pipeline.key}".`);
+    return stage.id;
+  },
+
+  pipelinesWithStages: (ctx: ServiceContext) => pipelineRepository.withStages(ctx.tenantId),
+
   /**
    * Board for one pipeline (`?pipeline=<key>`, default pipeline otherwise) with search, owner and
    * DEAL custom-field filters. Dates are ISO strings: the DTO is also served as JSON to the client.
@@ -165,6 +207,12 @@ export const DealService = {
   pipelines: (ctx: ServiceContext) => pipelineRepository.list(ctx.tenantId),
 
   /** Drawer DTO (Decimals → numbers so it can cross into client components). */
+  /** Picker options for forms that link to a deal (bookings, invoices). */
+  async forEntity(ctx: ServiceContext, entityId: string) {
+    const rows = await dealRepository.forEntity(ctx.tenantId, entityId, await ownerScope(ctx));
+    return rows.map((d) => ({ id: d.id, title: d.title, status: d.status, value: Number(d.value) }));
+  },
+
   async detail(ctx: ServiceContext, id: string) {
     const d = await dealRepository.findDetail(ctx.tenantId, id, await ownerScope(ctx));
     if (!d) return null;
@@ -176,7 +224,7 @@ export const DealService = {
       entityId: d.entityId,
       entity: d.entity,
       pipeline: d.pipeline,
-      stage: { id: d.stage.id, name: d.stage.name, color: d.stage.color, probability: d.stage.probability, isWon: d.stage.isWon, isLost: d.stage.isLost },
+      stage: { id: d.stage.id, key: d.stage.key, name: d.stage.name, color: d.stage.color, probability: d.stage.probability, isWon: d.stage.isWon, isLost: d.stage.isLost },
       stageId: d.stageId,
       ownerId: d.ownerId,
       owner: memberName(d.owner),
@@ -192,7 +240,7 @@ export const DealService = {
         author: a.author ? (a.author.user.name ?? a.author.user.email) : null, dealTitle: null,
       })),
       tasks: d.tasks.map((t) => ({
-        id: t.id, title: t.title, dueAt: t.dueAt, completedAt: t.completedAt, priority: t.priority, assignee: memberName(t.assignee),
+        id: t.id, title: t.title, dueAt: t.dueAt, dueAllDay: t.dueAllDay, completedAt: t.completedAt, priority: t.priority, assignee: memberName(t.assignee),
       })),
     };
   },

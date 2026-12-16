@@ -4,7 +4,7 @@ export type FormatOptions = { currency: string; timezone: string; locale?: strin
 
 export function formatMoney(n: number | string | null | undefined, o: FormatOptions, digits = 0): string {
   const v = Number(n ?? 0);
-  return new Intl.NumberFormat(o.locale ?? "en", { style: "currency", currency: o.currency, maximumFractionDigits: digits }).format(v);
+  return new Intl.NumberFormat(o.locale ?? "en", { style: "currency", currency: o.currency, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
 }
 
 export function formatDate(d: Date | string | null | undefined, o: Pick<FormatOptions, "timezone" | "locale">, withTime = false): string {

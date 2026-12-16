@@ -1,4 +1,5 @@
 import { addDaysIso, kpiMetricSchema, metricPeriod, PERIOD_LABEL, todayIn, zonedMidnight } from "@/lib/kpi";
+import { taskDue } from "@/lib/tasks";
 import { analyticsRepository, KpiDefinitionError, type EvalContext } from "@/server/repositories/analytics.repository";
 import { configRepository } from "@/server/repositories/config.repository";
 import type { KpiFormat, KpiMetric } from "@/types/blueprint";
@@ -98,13 +99,14 @@ export const AnalyticsService = {
     const [y, m, d] = addDaysIso(today, 8).split("-").map(Number);
     const rows = await analyticsRepository.myTasks(scope.tenantId, scope.membershipId, zonedMidnight(y, m, d, scope.timezone));
     return rows.map((t) => {
-      const due = t.dueAt ? todayIn(scope.timezone, t.dueAt) : null;
+      const due = taskDue(t.dueAt, t.dueAllDay, scope.timezone, now);
       return {
         id: t.id,
         title: t.title,
         priority: t.priority,
-        dueDate: due,
-        when: !due ? "later" : due < today ? "overdue" : due === today ? "today" : "soon",
+        dueDate: due.date,
+        dueTime: due.time,
+        when: due.when === "none" || due.when === "later" ? ("soon" as const) : due.when,
         entity: t.entity,
         deal: t.deal ? { id: t.deal.id, title: t.deal.title, pipelineKey: t.deal.pipeline.key } : null,
       } as const;

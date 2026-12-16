@@ -47,7 +47,12 @@ function sampleData(event: string, ctx: ServiceContext, s: Sample): Record<strin
     case "appointment.cancelled":
       return { booking: { id: "bk_sample", title: `Sample ${ctx.terminology.booking.singular}`, startsAt: `${addDaysIso(today, 1)}T10:00:00.000Z`, status: event.endsWith("cancelled") ? "CANCELLED" : "SCHEDULED" }, entity };
     case "task.due":
-      return { task: { id: "task_sample", title: "Sample task", dueAt: new Date(Date.now() + 3_600_000).toISOString(), priority: "MEDIUM" } };
+      return {
+        task: { id: "task_sample", title: `Sample ${ctx.terminology.task.singular.toLowerCase()}`, description: null, priority: "MEDIUM", dueAt: new Date(Date.now() + 3_600_000).toISOString(), allDay: false, completedAt: null },
+        assignee: { id: ctx.membershipId, name: "Sample member", email: "member@example.com" },
+        entity: { id: entity.id, name: entity.name, phone: null },
+        deal: null,
+      };
     case "invoice.paid":
       return { invoice: { id: "inv_sample", number: "INV-0001", total: "1000.00", status: "PAID" }, entity };
     default:
