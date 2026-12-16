@@ -34,3 +34,11 @@ export type InvoiceInput = z.input<typeof invoiceInputSchema>;
 export type InvoiceParsed = z.output<typeof invoiceInputSchema>;
 
 export const invoiceStatusSchema = z.object({ id: z.string().min(1).max(40), status: z.enum(["SENT", "ACCEPTED", "PAID", "VOID"]) });
+
+/** "Send by email": `to` defaults to the record's email when left blank. */
+export const sendInvoiceSchema = z.object({
+  id: z.string().min(1).max(40),
+  to: z.string().trim().toLowerCase().email("Enter a valid email").max(254).optional().or(z.literal("")),
+  message: z.string().trim().max(2000, "At most 2000 characters").optional().or(z.literal("")),
+});
+export type SendInvoiceInput = z.input<typeof sendInvoiceSchema>;

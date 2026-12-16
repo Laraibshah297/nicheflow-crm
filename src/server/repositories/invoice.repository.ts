@@ -84,6 +84,32 @@ export const invoiceRepository = {
     return res.count ? tx.invoice.findFirst({ where: { id, tenantId }, include }) : null;
   },
 
+  /** Attach a share token once (no-op if another request already set one). */
+  async setShareToken(tx: Tx, tenantId: string, id: string, hash: string, enc: string) {
+    return (await tx.invoice.updateMany({ where: { id, tenantId, shareTokenHash: null }, data: { shareTokenHash: hash, shareTokenEnc: enc } })).count > 0;
+  },
+
+  /** Replace an unreadable token (encryption key rotated). */
+  replaceShareToken(tx: Tx, tenantId: string, id: string, hash: string, enc: string) {
+    return tx.invoice.updateMany({ where: { id, tenantId }, data: { shareTokenHash: hash, shareTokenEnc: enc } });
+  },
+
+  /**
+   * Public share page: look up by token hash (unique, 256-bit token). Hidden once the workspace or
+   * the record is deleted. The only invoice query without a caller-supplied tenantId — the token is
+   * the capability, and the tenant comes from the row.
+   */
+  findByShareHash(hash: string) {
+    return prisma.invoice.findFirst({
+      where: { shareTokenHash: hash, tenant: { deletedAt: null }, entity: { deletedAt: null } },
+      include: { ...include, tenant: { select: { id: true, name: true, timezone: true, terminology: true } } },
+    });
+  },
+
+  markViewed(tenantId: string, id: string, now: Date) {
+    return prisma.invoice.updateMany({ where: { id, tenantId, viewedAt: null }, data: { viewedAt: now } });
+  },
+
   /** Drafts only. */
   async removeDraft(tx: Tx, tenantId: string, id: string) {
     return (await tx.invoice.deleteMany({ where: { id, tenantId, status: "DRAFT" } })).count > 0;

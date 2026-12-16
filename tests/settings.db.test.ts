@@ -314,12 +314,12 @@ run("Phase 6 settings, members, webhooks, automations (db)", () => {
     const today = todayIn(tz, now);
     const due = await EntityService.create(owner, { name: "Recall soon", customData: { next_recall_date: addDaysIso(today, 14) } });
     await EntityService.create(owner, { name: "Recall later", customData: { next_recall_date: addDaysIso(today, 15) } });
-    const s1 = await AutomationService.runDaily(now);
+    const s1 = await AutomationService.runDaily(now, { tenantIds: [owner.tenantId] });
     expect(s1.errors).toBe(0);
     const rows = await prisma.webhookDelivery.findMany({ where: { endpointId: ep.id } });
     expect(rows).toHaveLength(1);
     expect(rows[0].payload).toMatchObject({ type: "recall.due", data: { entity: { id: due.id }, dueDate: addDaysIso(today, 14), daysUntilDue: 14 } });
-    await AutomationService.runDaily(now);
+    await AutomationService.runDaily(now, { tenantIds: [owner.tenantId] });
     expect(await prisma.webhookDelivery.count({ where: { endpointId: ep.id } })).toBe(1);
     expect(await prisma.automationRun.count({ where: { tenantId: owner.tenantId } })).toBe(1);
   });

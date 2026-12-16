@@ -4,7 +4,12 @@ import { formatMoney } from "@/lib/format";
 import { can, ForbiddenError } from "@/lib/rbac";
 import { addDaysIso, todayIn } from "@/lib/time";
 import { allDayInstant } from "@/lib/tasks";
-import { invoiceInputSchema, invoiceStatusSchema, type InvoiceInput } from "@/lib/validation/invoices";
+import { invoiceInputSchema, invoiceStatusSchema, sendInvoiceSchema, type InvoiceInput, type SendInvoiceInput } from "@/lib/validation/invoices";
+import { decryptSecret, encryptSecret, newToken, sha256Hex } from "@/lib/crypto";
+import { appLink, renderEmail } from "@/lib/email";
+import type { Terminology } from "@/types/blueprint";
+import { emailRepository } from "@/server/repositories/email.repository";
+import { notificationRepository } from "@/server/repositories/notification.repository";
 import { activityRepository } from "@/server/repositories/activity.repository";
 import { dealRepository } from "@/server/repositories/deal.repository";
 import { entityRepository } from "@/server/repositories/entity.repository";
@@ -46,6 +51,9 @@ function view(i: InvoiceRow) {
     dueAt: day(i.dueAt),
     sentAt: i.sentAt?.toISOString() ?? null,
     paidAt: i.paidAt?.toISOString() ?? null,
+    /** First time the client opened the share link. */
+    viewedAt: i.viewedAt?.toISOString() ?? null,
+    shared: i.shareTokenHash !== null,
     notes: i.notes,
     sourceQuoteId: i.sourceQuoteId,
     entity: { id: i.entity.id, name: i.entity.name, email: i.entity.email, phone: i.entity.phone },
@@ -66,6 +74,52 @@ export function invoicePayload(i: InvoiceRow) {
     entity: { id: i.entity.id, name: i.entity.name, email: i.entity.email, phone: i.entity.phone },
     deal: i.deal ? { id: i.deal.id, title: i.deal.title } : null,
   };
+}
+
+export const sharePath = (token: string) => `/share/invoices/${token}`;
+
+/** Existing share token, or a new one (stored as hash + encrypted copy). */
+async function ensureShareToken(tx: Tx, ctx: ServiceContext, i: InvoiceRow): Promise<string> {
+  if (i.shareTokenEnc) {
+    try {
+      return decryptSecret(i.shareTokenEnc);
+    } catch {
+      const token = newToken();
+      await invoiceRepository.replaceShareToken(tx, ctx.tenantId, i.id, sha256Hex(token), encryptSecret(token));
+      return token;
+    }
+  }
+  const token = newToken();
+  if (await invoiceRepository.setShareToken(tx, ctx.tenantId, i.id, sha256Hex(token), encryptSecret(token))) return token;
+  const again = await invoiceRepository.findById(ctx.tenantId, i.id, tx); // a concurrent request won
+  return again?.shareTokenEnc ? decryptSecret(again.shareTokenEnc) : token;
+}
+
+const longDate = (d: Date | null) => (d ? new Intl.DateTimeFormat("en", { timeZone: "UTC", dateStyle: "long" }).format(d) : null);
+
+function invoiceEmail(i: InvoiceRow, title: string, workspace: string, sender: string, message: string | undefined, url: string, zone: string) {
+  const money = (n: number) => formatMoney(n, { currency: i.currency, timezone: zone }, 2);
+  const facts: Array<[string, string]> = [["Total", money(Number(i.total))]];
+  const due = longDate(i.dueAt);
+  if (due) facts.push([i.kind === "QUOTE" ? "Valid until" : "Due", due]);
+  if (i.deal) facts.push(["Reference", i.deal.title]);
+  return renderEmail(`${title} ${i.number} from ${workspace}`, {
+    eyebrow: workspace,
+    heading: `${title} ${i.number}`,
+    paragraphs: [`Hi ${i.entity.name},`, ...(message ? [message] : [`${sender} sent you ${title.toLowerCase()} ${i.number}.`])],
+    facts,
+    table: {
+      head: ["Description", "Qty", "Amount"],
+      rows: lines(i.lineItems).map((l) => [l.description, String(l.quantity), money(l.amount)]),
+      foot: [
+        ["Subtotal", "", money(Number(i.subtotal))],
+        ...(Number(i.tax) ? [[`Tax (${Number(i.taxRate)}%)`, "", money(Number(i.tax))]] : []),
+        ["Total", "", money(Number(i.total))],
+      ],
+    },
+    cta: { label: `View ${title.toLowerCase()}`, url },
+    footer: `Reply to this email to reach ${sender} at ${workspace}.`,
+  });
 }
 
 const label = (ctx: ServiceContext, kind: InvoiceKind) => (kind === "QUOTE" ? ctx.terminology.quote.singular : ctx.terminology.invoice.singular);
@@ -214,6 +268,72 @@ export const InvoiceService = {
       if (status === "PAID") await WebhookService.emit(tx, ctx, "invoice.paid", invoicePayload(after));
       return view(after);
     });
+  },
+
+  /** Copyable public link (`/share/invoices/<token>`), created on first use. */
+  async shareLink(ctx: ServiceContext, id: string) {
+    if (!can(ctx.role, "records.write")) throw new ForbiddenError();
+    const scope = await ownerScope(ctx);
+    return withTransaction(async (tx) => {
+      const i = await invoiceRepository.findById(ctx.tenantId, id, tx, scope);
+      if (!i) throw new NotFoundError("Invoice");
+      if (i.status === "VOID") throw new ValidationError(`A void ${label(ctx, i.kind).toLowerCase()} can't be shared.`);
+      const fresh = !i.shareTokenHash;
+      const token = await ensureShareToken(tx, ctx, i);
+      if (fresh) await AuditService.record(tx, ctx, { action: "share", resourceType: i.kind === "QUOTE" ? "Quote" : "Invoice", resourceId: i.id });
+      return { url: appLink(sharePath(token)) };
+    });
+  },
+
+  /**
+   * Email the document with its share link (queued in the outbox, sent after the response). A draft
+   * becomes SENT; anything already sent just gets `sentAt` refreshed. Void documents can't be sent.
+   */
+  async send(ctx: ServiceContext, raw: SendInvoiceInput) {
+    const input = sendInvoiceSchema.parse(raw);
+    if (!can(ctx.role, "records.write")) throw new ForbiddenError();
+    const scope = await ownerScope(ctx);
+    return withTransaction(async (tx) => {
+      const before = await invoiceRepository.findById(ctx.tenantId, input.id, tx, scope);
+      if (!before) throw new NotFoundError("Invoice");
+      const title = label(ctx, before.kind);
+      if (before.status === "VOID") throw new ValidationError(`A void ${title.toLowerCase()} can't be sent.`);
+      const to = input.to || before.entity.email?.toLowerCase() || "";
+      if (!to) throw new ValidationError(`${before.entity.name} has no email address. Type one to send to.`);
+      const sender = await notificationRepository.recipient(tx, ctx.tenantId, ctx.membershipId);
+      if (!sender) throw new ForbiddenError();
+
+      const token = await ensureShareToken(tx, ctx, before);
+      const now = new Date();
+      const after = await invoiceRepository.update(tx, ctx.tenantId, before.id, { sentAt: now, ...(before.status === "DRAFT" ? { status: "SENT" } : {}) }, before.status);
+      if (!after) throw new ValidationError("This document changed meanwhile. Reload and try again.");
+
+      const content = invoiceEmail(after, title, sender.tenant.name, sender.user.name ?? sender.user.email, input.message || undefined, appLink(sharePath(token)), tz(ctx));
+      await emailRepository.enqueue(tx, ctx.tenantId, { kind: "invoice.sent", to, replyTo: sender.user.email, ...content });
+      await activityRepository.create(tx, ctx.tenantId, {
+        type: "EMAIL", entityId: after.entityId, dealId: after.dealId, authorId: ctx.membershipId,
+        body: `${title} ${after.number} emailed to ${to}`,
+      });
+      await AuditService.record(tx, ctx, {
+        action: "send", resourceType: after.kind === "QUOTE" ? "Quote" : "Invoice", resourceId: after.id,
+        changes: { to, ...(before.status !== after.status ? { status: { from: before.status, to: after.status } } : {}) },
+      });
+      return { ...view(after), to };
+    });
+  },
+
+  /** Public share page. Records the first view. Returns null for unknown tokens. */
+  async publicView(token: string, now = new Date()) {
+    if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) return null;
+    const i = await invoiceRepository.findByShareHash(sha256Hex(token));
+    if (!i) return null;
+    if (!i.viewedAt) await invoiceRepository.markViewed(i.tenantId, i.id, now);
+    const terms = i.tenant.terminology as unknown as Terminology;
+    return {
+      invoice: view(i),
+      workspace: { name: i.tenant.name, timezone: i.tenant.timezone },
+      title: i.kind === "QUOTE" ? terms.quote.singular : terms.invoice.singular,
+    };
   },
 
   /** Accepted quote → new draft invoice (once per quote), issued today, due in 14 days. */

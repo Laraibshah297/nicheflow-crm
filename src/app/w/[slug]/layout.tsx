@@ -3,6 +3,7 @@ import { NicheProvider } from "@/components/providers/niche-provider";
 import { QueryProvider } from "@/components/providers/query-provider";
 import { Logo } from "@/components/ui/logo";
 import { CommandPalette, SearchTrigger } from "@/components/workspace/command-palette";
+import { NotificationBell } from "@/components/workspace/notification-bell";
 import { SidebarNav } from "@/components/workspace/sidebar";
 import { ThemeToggle } from "@/components/workspace/theme-toggle";
 import { UserMenu } from "@/components/workspace/user-menu";
@@ -33,16 +34,20 @@ export default async function WorkspaceLayout({ children, params }: { children: 
     >
       <QueryProvider>
         <div className="flex min-h-dvh">
-          <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-4 border-r bg-sidebar p-3 md:flex">
+          <aside className="sticky top-0 z-30 hidden h-dvh w-64 shrink-0 flex-col gap-4 border-r bg-sidebar p-3 md:flex">
             <Link href="/app" className="px-2 pt-1" aria-label="NicheFlow home"><Logo /></Link>
             <WorkspaceSwitcher current={current} workspaces={workspaces} />
-            <SearchTrigger />
+            <div className="flex items-center gap-2">
+              <SearchTrigger className="flex-1" />
+              <NotificationBell />
+            </div>
             <div className="flex-1 overflow-y-auto"><SidebarNav /></div>
             <div className="flex justify-end"><ThemeToggle /></div>
             {user && <UserMenu name={user.name} email={user.email} />}
           </aside>
           <div className="min-w-0 flex-1">
-            <header className="border-b px-4 py-3 md:hidden">
+            <header className="relative border-b px-4 py-3 md:hidden">
+              <NotificationBell className="absolute right-[5.25rem] top-2.5" align="right" />
               <details className="group">
                 <summary className="flex cursor-pointer list-none items-center justify-between">
                   <Logo />

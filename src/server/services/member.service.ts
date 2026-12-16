@@ -1,8 +1,11 @@
 import { decryptSecret, encryptSecret, newToken, sha256Hex } from "@/lib/crypto";
 import { ForbiddenError, ROLE_RANK, canAssignRole, type Role } from "@/lib/rbac";
 import { changeRoleSchema, inviteSchema, type InviteInput } from "@/lib/validation/settings";
+import { appLink, renderEmail } from "@/lib/email";
 import { auditRepository } from "@/server/repositories/audit.repository";
+import { emailRepository } from "@/server/repositories/email.repository";
 import { memberRepository } from "@/server/repositories/member.repository";
+import { notificationRepository } from "@/server/repositories/notification.repository";
 import { withTransaction } from "@/server/repositories/transaction";
 import type { ServiceContext } from "@/types/context";
 import { AuditService } from "./audit.service";
@@ -25,9 +28,20 @@ function tokenFrom(enc: string | null): string | null {
   }
 }
 
+function inviteEmail(inviter: { user: { name: string | null; email: string }; tenant: { name: string } }, role: Role, token: string) {
+  const who = inviter.user.name ?? inviter.user.email;
+  return renderEmail(`${who} invited you to ${inviter.tenant.name} on NicheFlow`, {
+    eyebrow: inviter.tenant.name,
+    heading: `Join ${inviter.tenant.name}`,
+    paragraphs: [`${who} invited you to join ${inviter.tenant.name} on NicheFlow as ${role === "ADMIN" ? "an" : "a"} ${role.toLowerCase()}.`],
+    cta: { label: "Accept invitation", url: appLink(`/invite/${token}`) },
+    footer: `This invitation expires in ${INVITE_TTL_DAYS} days. If you weren't expecting it, you can ignore this email.`,
+  });
+}
+
 /**
- * Members & invitations. Invitations are link-based (no email sending yet): the token is random,
- * only its hash is indexed, and an encrypted copy lets admins copy the link again until accepted.
+ * Members & invitations. The token is random, only its hash is indexed, and an encrypted copy lets
+ * admins copy the link again until accepted. The invitee is also emailed the link (Phase 9).
  */
 export const MemberService = {
   async list(ctx: ServiceContext, now = new Date()) {
@@ -56,6 +70,8 @@ export const MemberService = {
         expiresAt: new Date(now.getTime() + INVITE_TTL_DAYS * 86_400_000),
       });
       await AuditService.record(tx, ctx, { action: "create", resourceType: "Invitation", resourceId: inv.id, changes: { email: input.email, role: input.role } });
+      const inviter = await notificationRepository.recipient(tx, ctx.tenantId, ctx.membershipId);
+      if (inviter) await emailRepository.enqueue(tx, ctx.tenantId, { kind: "invite", to: input.email, replyTo: inviter.user.email, ...inviteEmail(inviter, input.role, token) });
       return inv;
     });
     return { id: invitation.id, email: invitation.email, role: invitation.role as Role, token, expiresAt: invitation.expiresAt.toISOString() };

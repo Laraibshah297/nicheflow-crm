@@ -34,9 +34,10 @@ type ActionResult<T> =
   response is stored for 24 h and replayed with `Idempotent-Replayed: true`; the same key with a
   different method/path/body → 422; while the first request is still running → 409. Failed requests
   release the key so a corrected retry can reuse it. Records are purged by the daily cron.
-- Rate limit: 600 requests/min per key, fixed 60 s window, **per server instance** (in memory);
-  every response carries `X-RateLimit-Limit/Remaining/Reset`, a 429 adds `Retry-After`. Put a shared
-  store (Redis) behind `rateLimit()` in `src/server/api/http.ts` when running several instances.
+- Rate limit: 600 requests/min per key, fixed 60 s window, counted in Postgres
+  (`rate_limit_buckets`) so the limit holds across instances; every response carries
+  `X-RateLimit-Limit/Remaining/Reset`, a 429 adds `Retry-After`. If the store errors the request
+  is allowed (fail open).
 - Writes run through the same services as the UI (RBAC, visibility, audit, events), then queue a
   webhook dispatch via `after()` and revalidate the dashboard KPI cache.
 - Timestamps ISO 8601 UTC; money as decimal strings (`"1250.00"`); calendar dates `YYYY-MM-DD`;
@@ -147,6 +148,11 @@ export const webhookEndpointSchema = z.object({
 | `setInvoiceStatusAction` | STAFF (SENT/ACCEPTED) · MANAGER (`invoices.settle`: PAID/VOID) | `(id, status)` | `{ status }` — PAID emits `invoice.paid` |
 | `convertQuoteAction` | STAFF | quote id (ACCEPTED, once) | `{ id }` of the new DRAFT invoice |
 | `deleteInvoiceAction` | MANAGER | id (DRAFT only — otherwise void it) | void |
+| `sendInvoiceAction` | STAFF | `sendInvoiceSchema`: `{ id, to?, message? (≤2000) }` — `to` defaults to the record's email; not for VOID | invoice view + `to` — queues the email (lines + share link, `Reply-To` = sender), DRAFT → SENT, EMAIL activity, `send` audit row |
+| `invoiceShareLinkAction` | STAFF | id (not VOID) | `{ url }` — public `/share/invoices/<token>`; the same link every time |
+| `importEntitiesAction` | MANAGER (`records.import`) | `importChunkSchema`: `{ mapping, rows[≤250][], firstRow, mode: skip\|update\|create, dateFormat: ymd\|dmy\|mdy, tag?, dryRun }` | `{ results: { row, status, message?, id? }[], counts }` — dry run writes nothing |
+| `markNotificationsReadAction` | STAFF | `(slug, ids?)` — own notifications only; omit `ids` for all | `{ updated }` |
+| `updateNotificationPrefsAction` | STAFF | `(slug, { email: { "<type>": boolean } })` — unknown types rejected | `null` |
 | `createApiKeyAction` / `revokeApiKeyAction` | ADMIN (`settings.api`) | `{ name }` / id | `{ id, name, prefix, key }` (key shown once) / void |
 | `updateGeneralSettingsAction` | ADMIN | `generalSettingsSchema` (name, timezone, currency, staffSeesAllRecords) | void |
 | `renamePipelineAction` | ADMIN | `{ pipelineId, name }` | void |
@@ -173,8 +179,8 @@ export const webhookEndpointSchema = z.object({
 `createWorkspaceAction` also takes `customBlueprint` when `nicheKey` is `custom`; it is validated
 server-side with `validateBlueprint`.
 
-**Invite flow.** Admin creates a link (`/invite/<token>`), shown on Members and copyable until it is
-accepted or expires (no email sending yet). The public invite page shows the workspace and role;
+**Invite flow.** Admin creates a link (`/invite/<token>`), which is emailed to the invitee
+(`Reply-To` = the inviter) and stays copyable on Members until it is accepted or expires. The public invite page shows the workspace and role;
 signed-out visitors sign up or log in with `callbackUrl` back to the page; a signed-in user with a
 different email sees a mismatch warning. Accepting creates the membership and opens the workspace.
 Onboarding's optional **Team** step creates the same invitations right after the workspace exists,
@@ -182,10 +188,12 @@ then lands on Settings → Members.
 
 **Cron routes** (`Authorization: Bearer $CRON_SECRET`, timing-safe compare; 401 otherwise, also
 while the secret is still the `replace-me` placeholder):
-`GET|POST /api/cron/webhooks` (every minute) → queue `task.due` events, then the dispatcher (up to
-8 batches); `GET|POST /api/cron/daily` → mark SENT invoices past their due date OVERDUE (tenant
+`GET|POST /api/cron/webhooks` (every minute) → queue `task.due` events (and their notifications),
+then the webhook and email dispatchers (up to 8 batches each; `emails` in the response); `GET|POST /api/cron/daily` → mark SENT invoices past their due date OVERDUE (tenant
 calendar), `date_field_due` automations, purge idempotency records older than 24 h, hard-delete
-workspaces and records soft-deleted more than 30 days ago (`purged` in the response), then a dispatch.
+workspaces and records soft-deleted more than 30 days ago (`purged` in the response), housekeeping
+(`housekeeping`: emails older than 30 days, read notifications older than 90 days, rate-limit buckets
+older than a day), then a dispatch.
 
 Internal (session-authenticated, not part of the public API): `GET /api/w/:slug/board` returns
 the Kanban DTO for `?pipeline`, `?q`, `?owner=me`, `?f.<key>` — the board's TanStack Query refetch
@@ -197,6 +205,10 @@ source. 401 when signed out, 404 for non-members. Also session-authenticated:
 | `GET /api/w/:slug/search?q=` | STAFF+ | `{ query, hits: { type, id, title, subtitle, path }[] }` (≥ 2 chars, ≤ 5 per type) |
 | `GET /api/w/:slug/blueprint` | ADMIN+ | `<slug>.nicheflow.json`; `X-NicheFlow-Omitted` lists KPIs/automations left out |
 | `GET /api/w/:slug/data-export` | OWNER | full workspace JSON (`format: "nicheflow.workspace-export"`) |
+| `GET /api/w/:slug/notifications?limit=` | STAFF+ | `{ unread, items: { id, type, title, body, path, read, createdAt }[], nextCursor }` for the signed-in member — the bell's source |
+
+Public (no session): `GET /share/invoices/:token` — the invoice/quote page behind a share link
+(404 for an unknown token, a deleted record or a deleted workspace; `noindex`, `no-referrer`).
 
 Move semantics: same stage = reorder only (no activity/event). New stage = `STAGE_CHANGE` activity,
 `stage_change` audit row, `stage.changed`, plus `deal.won` / `deal.lost` when entering an

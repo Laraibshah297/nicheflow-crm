@@ -88,6 +88,12 @@ enum InvoiceStatus {
   OVERDUE
 }
 
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
 enum DeliveryStatus {
   PENDING
   SUCCEEDED
@@ -192,19 +198,24 @@ model Tenant {
   webhookEndpoints  WebhookEndpoint[]
   webhookDeliveries WebhookDelivery[]
   auditLogs         AuditLog[]
+  emails            EmailMessage[]
+  notifications     Notification[]
 
   @@map("tenants")
 }
 
 model Membership {
-  id        String   @id @default(cuid())
-  tenantId  String
-  userId    String
-  role      Role     @default(STAFF)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                String         @id @default(cuid())
+  tenantId          String
+  userId            String
+  role              Role           @default(STAFF)
+  /// Per-member email opt-outs: { email: { "task.assigned": false, ... } } (in-app always on)
+  notificationPrefs Json           @default("{}")
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  tenant            Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notifications     Notification[]
 
   ownedEntities    Entity[]   @relation("EntityOwner")
   ownedDeals       Deal[]     @relation("DealOwner")
@@ -548,34 +559,40 @@ model Task {
 }
 
 model Invoice {
-  id            String        @id @default(cuid())
-  tenantId      String
-  kind          InvoiceKind   @default(INVOICE)
-  number        String
-  entityId      String
-  dealId        String?
-  status        InvoiceStatus @default(DRAFT)
+  id             String        @id @default(cuid())
+  tenantId       String
+  kind           InvoiceKind   @default(INVOICE)
+  number         String
+  entityId       String
+  dealId         String?
+  status         InvoiceStatus @default(DRAFT)
   /// [{ description, quantity, unitPrice }]
-  lineItems     Json          @default("[]")
+  lineItems      Json          @default("[]")
   /// ISO-4217, copied from the tenant when the document is created
-  currency      String        @default("USD")
+  currency       String        @default("USD")
   /// Percent, e.g. 17.00
-  taxRate       Decimal       @default(0) @db.Decimal(5, 2)
-  subtotal      Decimal       @default(0) @db.Decimal(14, 2)
-  tax           Decimal       @default(0) @db.Decimal(14, 2)
-  total         Decimal       @default(0) @db.Decimal(14, 2)
-  issuedAt      DateTime      @default(now())
-  dueAt         DateTime?
-  paidAt        DateTime?
-  sentAt        DateTime?
-  notes         String?
+  taxRate        Decimal       @default(0) @db.Decimal(5, 2)
+  subtotal       Decimal       @default(0) @db.Decimal(14, 2)
+  tax            Decimal       @default(0) @db.Decimal(14, 2)
+  total          Decimal       @default(0) @db.Decimal(14, 2)
+  issuedAt       DateTime      @default(now())
+  dueAt          DateTime?
+  paidAt         DateTime?
+  sentAt         DateTime?
+  notes          String?
   /// Invoice created from an accepted quote
-  sourceQuoteId String?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  entity        Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  deal          Deal?         @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  sourceQuoteId  String?
+  /// Public share link (/share/invoices/<token>): SHA-256 of the token, unique
+  shareTokenHash String?       @unique
+  /// AES-256-GCM copy of the token so staff can copy or re-send the same link
+  shareTokenEnc  String?
+  /// First time the share link was opened
+  viewedAt       DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  entity         Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  deal           Deal?         @relation(fields: [dealId], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, kind, number])
   @@index([tenantId, status, issuedAt])
@@ -646,4 +663,62 @@ model AuditLog {
   @@index([tenantId, resourceType, resourceId, createdAt(sort: Desc)])
   @@index([tenantId, createdAt(sort: Desc)])
   @@map("audit_logs")
+}
+
+/// Transactional email outbox: rows are written in the same transaction as the change that causes
+/// them and sent by the email dispatcher (cron + after()), with retries.
+model EmailMessage {
+  id            String      @id @default(cuid())
+  tenantId      String
+  /// invite | task.assigned | task.due | deal.assigned | booking.assigned | invoice.sent
+  kind          String
+  to            String
+  replyTo       String?
+  subject       String
+  html          String
+  text          String
+  status        EmailStatus @default(PENDING)
+  attempt       Int         @default(0)
+  nextAttemptAt DateTime    @default(now())
+  sentAt        DateTime?
+  lastError     String?
+  /// Provider message id (SMTP Message-ID)
+  providerId    String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@map("email_messages")
+}
+
+/// In-app notification for one member (bell + /w/[slug]/notifications).
+model Notification {
+  id           String     @id @default(cuid())
+  tenantId     String
+  membershipId String
+  type         String
+  title        String
+  body         String?
+  /// In-app path to open, e.g. /w/acme/tasks?open=<id>
+  path         String?
+  readAt       DateTime?
+  createdAt    DateTime   @default(now())
+  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, membershipId, createdAt(sort: Desc)])
+  @@index([tenantId, membershipId, readAt])
+  @@map("notifications")
+}
+
+/// Shared fixed-window rate-limit counters (API keys, sign-in, sign-up). Not tenant data.
+model RateLimitBucket {
+  key         String   @id
+  windowStart DateTime
+  count       Int
+
+  @@index([windowStart])
+  @@map("rate_limit_buckets")
 }

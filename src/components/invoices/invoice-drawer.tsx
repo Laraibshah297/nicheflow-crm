@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, CheckCheck, FileOutput, Loader2, Pencil, Printer, Send, Trash2, Wallet } from "lucide-react";
+import { Ban, CheckCheck, FileOutput, Loader2, Mail, Pencil, Printer, Send, Trash2, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -15,6 +15,7 @@ import { can } from "@/lib/rbac";
 import { convertQuoteAction, deleteInvoiceAction, setInvoiceStatusAction } from "@/server/actions/invoice.actions";
 import type { InvoiceService, InvoiceView } from "@/server/services/invoice.service";
 import { InvoiceForm, type InvoicePrefill } from "./invoice-form";
+import { SendInvoicePanel, ShareLinkButton } from "./invoice-send";
 
 export type InvoiceDetail = NonNullable<Awaited<ReturnType<typeof InvoiceService.detail>>>;
 export type InvoiceDrawerMode = { kind: "view"; invoice: InvoiceDetail } | { kind: "new"; prefill: InvoicePrefill };
@@ -71,11 +72,14 @@ function InvoiceDetails({ invoice: inv, onEdit, onDeleted }: { invoice: InvoiceD
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const w = `/w/${workspace.slug}`;
   const fmt = (n: number) => formatMoney(n, { currency: inv.currency, timezone: workspace.timezone }, 2);
   const date = (d: string | null) => (d ? formatDate(`${d}T12:00:00Z`, { timezone: "UTC" }) : "—");
   const settle = can(role, "invoices.settle");
   const move = (to: InvoiceStatusKey) => canMove(inv.kind, inv.status, to);
+  const docName = t(inv.kind === "QUOTE" ? "quote.singular" : "invoice.singular");
 
   const run = (key: string, fn: () => Promise<{ ok: boolean; error?: string }>, after?: () => void) =>
     startTransition(async () => {
@@ -94,7 +98,10 @@ function InvoiceDetails({ invoice: inv, onEdit, onDeleted }: { invoice: InvoiceD
     <div className="grid gap-5 p-5">
       <div className="flex flex-wrap gap-2">
         {inv.status === "DRAFT" && <Button variant="outline" onClick={onEdit}><Pencil /> Edit</Button>}
-        {move("SENT") && <Button disabled={pending} onClick={() => status("SENT")}>{spin("SENT") || <Send />} Mark sent</Button>}
+        {inv.status !== "VOID" && can(role, "records.write") && (
+          <Button disabled={pending} aria-expanded={sending} onClick={() => { setSending((v) => !v); setSentTo(null); }}><Mail /> Email</Button>
+        )}
+        {move("SENT") && <Button variant="outline" disabled={pending} onClick={() => status("SENT")}>{spin("SENT") || <Send />} Mark sent</Button>}
         {move("ACCEPTED") && <Button disabled={pending} onClick={() => status("ACCEPTED")}>{spin("ACCEPTED") || <CheckCheck />} Mark accepted</Button>}
         {move("PAID") && settle && <Button disabled={pending} onClick={() => status("PAID")}>{spin("PAID") || <Wallet />} Mark paid</Button>}
         {inv.kind === "QUOTE" && inv.status === "ACCEPTED" && !inv.convertedTo && (
@@ -109,8 +116,19 @@ function InvoiceDetails({ invoice: inv, onEdit, onDeleted }: { invoice: InvoiceD
           </Button>
         )}
         <Button asChild variant="outline"><Link href={`/print/${workspace.slug}/invoices/${inv.id}`} target="_blank"><Printer /> Print</Link></Button>
+        {inv.status !== "VOID" && can(role, "records.write") && <ShareLinkButton id={inv.id} />}
         {move("VOID") && settle && <Button variant="ghost" disabled={pending} onClick={() => status("VOID")}>{spin("VOID") || <Ban />} Void</Button>}
       </div>
+      {sending && (
+        <SendInvoicePanel
+          id={inv.id}
+          docName={docName}
+          defaultTo={inv.entity.email}
+          onCancel={() => setSending(false)}
+          onDone={(to) => { setSending(false); setSentTo(to); }}
+        />
+      )}
+      {sentTo && <p role="status" className="text-sm text-muted-foreground" data-sent-to>Emailed to {sentTo}.</p>}
 
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         <Row label={t("entity.singular")} value={<Link className="underline-offset-4 hover:underline" href={`${w}/entities?open=${inv.entity.id}`}>{inv.entity.name}</Link>} />
@@ -118,6 +136,7 @@ function InvoiceDetails({ invoice: inv, onEdit, onDeleted }: { invoice: InvoiceD
         <Row label="Issued" value={date(inv.issuedAt)} />
         <Row label={inv.kind === "QUOTE" ? "Valid until" : "Due"} value={<span className={inv.status === "OVERDUE" ? "text-destructive" : undefined}>{date(inv.dueAt)}</span>} />
         {inv.sentAt && <Row label="Sent" value={formatDate(inv.sentAt, workspace)} />}
+        {inv.viewedAt && <Row label="Viewed by client" value={formatDate(inv.viewedAt, workspace, true)} />}
         {inv.paidAt && <Row label="Paid" value={formatDate(inv.paidAt, workspace)} />}
         {inv.sourceQuote && <Row label={`From ${t("quote.singular", { case: "lower" })}`} value={<button type="button" className="underline-offset-4 hover:underline" onClick={() => nav.open(inv.sourceQuote!.id)}>{inv.sourceQuote.number}</button>} />}
         {inv.convertedTo && <Row label={t("invoice.singular")} value={<button type="button" className="underline-offset-4 hover:underline" onClick={() => router.push(`${w}/invoices?open=${inv.convertedTo!.id}`, { scroll: false })}>{inv.convertedTo.number}</button>} />}

@@ -1,6 +1,6 @@
 "use server";
 
-import type { InvoiceInput } from "@/lib/validation/invoices";
+import type { InvoiceInput, SendInvoiceInput } from "@/lib/validation/invoices";
 import { InvoiceService } from "@/server/services/invoice.service";
 import { recordAction } from "./_records";
 
@@ -25,4 +25,17 @@ export async function deleteInvoiceAction(slug: string, id: string) {
     await InvoiceService.remove(ctx, String(id));
     return null;
   });
+}
+
+/** Email the document with its share link; a draft becomes Sent. */
+export async function sendInvoiceAction(slug: string, input: SendInvoiceInput) {
+  return recordAction(slug, async (ctx) => {
+    const r = await InvoiceService.send(ctx, input);
+    return { status: r.status, to: r.to };
+  });
+}
+
+/** Copyable public link for the document (created on first use). */
+export async function invoiceShareLinkAction(slug: string, id: string) {
+  return recordAction(slug, (ctx) => InvoiceService.shareLink(ctx, String(id)));
 }

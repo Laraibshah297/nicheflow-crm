@@ -13,6 +13,10 @@
 | `WEBHOOK_ALLOW_PRIVATE_URLS` | dev only | `true` allows `http://` and private/loopback webhook URLs (local n8n, e2e receivers). **Never set in production** — it disables the SSRF guard |
 | `NEXT_PUBLIC_APP_URL` | ✓ | `http://localhost:3000` |
 | `SEED_DEMO_PASSWORD` | optional | Password for seeded demo users (default `demo12345`) |
+| `SMTP_URL` | prod | `smtps://user:pass@smtp.example.com:465` — any SMTP provider (Postmark, SES, Resend, Mailgun…). Without it mail is only logged |
+| `EMAIL_FROM` | prod | `NicheFlow <no-reply@yourdomain.com>` — the domain must be verified (SPF/DKIM) with the provider. Shown as `"<Workspace> via NicheFlow"` |
+| `EMAIL_TRANSPORT` | optional | `smtp` or `log`; defaults to `smtp` when `SMTP_URL` is set, else `log` (prints mail to the server log and marks it sent) |
+| `RATE_LIMIT_STORE` | optional | `memory` keeps rate-limit counters in process (single instance / tests); default is Postgres, shared by all instances |
 
 `.env.example` in the repo mirrors this table. Never commit `.env`.
 
@@ -58,9 +62,10 @@ A `staff@nicheflow.dev` user is `STAFF` in `smile-dental` and `torque-garage` fo
 1. Set env vars; `DATABASE_URL` with pooling (`?pgbouncer=true&connection_limit=1`) and
    `DIRECT_URL` for migrations.
 2. Build command: `prisma migrate deploy && next build`.
-3. Vercel Cron: `* * * * *` → `/api/cron/webhooks` (queues `task.due`, then dispatches),
-   `0 3 * * *` → `/api/cron/daily` (overdue invoices, date-field automations, idempotency-key
-   purge, 30-day hard delete of soft-deleted workspaces and records). The `task.due` sweep only fires within the
+3. Vercel Cron: `* * * * *` → `/api/cron/webhooks` (queues `task.due`, then dispatches webhooks
+   and email), `0 3 * * *` → `/api/cron/daily` (overdue invoices, date-field automations,
+   idempotency-key purge, 30-day hard delete of soft-deleted workspaces and records, email /
+   notification / rate-limit housekeeping). The `task.due` sweep only fires within the
    1-minute window if the webhooks cron really runs every minute. Vercel sends
    `Authorization: Bearer $CRON_SECRET` automatically when `CRON_SECRET` is set. Any other
    scheduler: `curl -H "Authorization: Bearer $CRON_SECRET" https://app/api/cron/webhooks`.
@@ -70,9 +75,15 @@ A `staff@nicheflow.dev` user is `STAFF` in `smile-dental` and `torque-garage` fo
 Multi-stage `Dockerfile` with `output: "standalone"`; run `prisma migrate deploy` as a release
 step; run the webhook dispatcher as a second process (`node dist/worker.js`) instead of cron.
 
-**API rate limit:** 600 requests/min per key, counted in memory **per instance**. With several
-instances (Vercel functions scale out) the effective limit is higher; back `rateLimit()` in
-`src/server/api/http.ts` with Redis/Upstash before relying on it.
+**Rate limits** (API 600/min per key; login 10 failures per email and 100 per IP per 15 min;
+sign-up 10 per IP per hour) are counted in Postgres (`rate_limit_buckets`), so they hold across
+instances. The client IP comes from the first `X-Forwarded-For` hop — make sure your proxy or
+platform sets it (Vercel does) and that clients cannot reach the app around the proxy.
+
+**Email:** set `SMTP_URL` and `EMAIL_FROM`. Mail leaves through the outbox (`email_messages`),
+so a provider outage delays mail instead of failing requests; Settings → General lists recent
+messages and their status. Without `SMTP_URL` the app logs mail instead of sending it, and says
+so in Settings.
 
 **Backups:** daily snapshots + PITR (7–30 days). **Monitoring:** Sentry, uptime check on
 `/api/health` (DB ping), alert on `webhook_deliveries` FAILED rate.
@@ -86,7 +97,24 @@ instances (Vercel functions scale out) the effective limit is higher; back `rate
 | Services | Vitest + test DB | Provisioning idempotency; moveDeal won/lost side-effects; outbox rows created in tx; KPI DSL compile |
 | Tenant isolation | Vitest + test DB | Two tenants; every repository method called with tenant A's id never returns/mutates tenant B rows |
 | REST API | Vitest + test DB | Key auth (revoked/other tenant), idempotent replay and mismatch, partial PATCH, staff visibility through keys |
-| E2E | Playwright | Signup → onboarding (each niche) → board drag → drawer edit → add custom field → webhook test |
+| Email / notifications / import | Vitest + test DB | Outbox retries and bounces, notification opt-outs, invite mail, invoice send + share link, import dry run / update mode, rate limiter (`tests/phase9.db.test.ts`) |
+| E2E | Playwright (`e2e/`) | Login, lockout, signup → onboarding, records + ⌘K + CSV export, CSV import, invoice email + public share link, assignment → bell, staff permissions, phone layout (no horizontal overflow) |
+
+**Running the e2e suite** (needs the seeded database and a production build):
+
+```bash
+npm run build
+npm run e2e            # starts `next start -p 3100` itself, or reuses one already running there
+```
+
+`E2E_BASE_URL` points the suite at a running deployment instead. Locally Playwright uses the
+installed Chromium; in CI the workflow runs `npx playwright install --with-deps chromium`. The
+specs create uniquely named data, so they can run again on the same database.
+
+**CI** (`.github/workflows/ci.yml`, on pushes to `main` and on pull requests): a `postgres:16`
+service, `npm ci`, `prisma migrate deploy`, seed, typecheck, lint, Vitest (DB tests included),
+`next build`, then the Playwright suite; the HTML report is uploaded when it fails. The workflow
+sets throwaway secrets for its own database; mail uses the `log` transport.
 
 Test DB: `DATABASE_URL` pointing to `nicheflow_test`; `prisma migrate reset --force --skip-seed`
 before the suite.
@@ -106,5 +134,8 @@ before the suite.
 - [ ] ⌘K search finds a record, deal and invoice number; Enter opens the drawer
 - [ ] Custom niche: build → workspace created → "Export niche JSON" re-imports cleanly
 - [ ] Delete workspace (throwaway) → members get 404; data export downloads first
+- [ ] `npm run e2e` green against the build
+- [ ] Email: send an invite and an invoice through the real SMTP provider; they arrive (not in spam), replies go to the sender, the share link opens signed out
+- [ ] CSV import: a 1 000-row file with duplicates → review counts make sense → import → tag filter shows them
 - [ ] Light and dark mode visually checked on dashboard, board, drawer
 - [ ] Docs in `/docs` updated for any schema/API/blueprint change

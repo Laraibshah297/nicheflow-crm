@@ -11,6 +11,23 @@ import { AuditService, diff } from "./audit.service";
 import { NotFoundError, ValidationError } from "./errors";
 import { ownerScope } from "./visibility";
 import { toJson, WebhookService } from "./webhook.service";
+import { NotificationService } from "./notification.service";
+
+/** Tell a record's new owner (not when you assign it to yourself). */
+async function notifyEntityOwner(tx: Tx, ctx: ServiceContext, e: { id: string; name: string; ownerId: string | null; phone: string | null; email: string | null }) {
+  if (!e.ownerId) return;
+  const t = ctx.terminology;
+  const facts: Array<[string, string]> = [];
+  if (e.phone) facts.push(["Phone", e.phone]);
+  if (e.email) facts.push(["Email", e.email]);
+  await NotificationService.notify(tx, {
+    tenantId: ctx.tenantId, actorMembershipId: ctx.membershipId, membershipId: e.ownerId, type: "entity.assigned",
+    title: `${t.entity.singular} assigned to you: ${e.name}`,
+    path: `/w/${ctx.slug}/entities?open=${e.id}`,
+    facts,
+    ctaLabel: `Open ${t.entity.singular.toLowerCase()}`,
+  });
+}
 
 const memberName = (m: { user: { name: string | null; email: string } } | null | undefined) =>
   m ? (m.user.name ?? m.user.email) : null;
@@ -118,6 +135,7 @@ export const EntityService = {
       });
       await AuditService.record(tx, ctx, { action: "create", resourceType: "Entity", resourceId: entity.id });
       await WebhookService.emit(tx, ctx, "entity.created", { entity: entityPayload(entity) });
+      if (entity.ownerId) await notifyEntityOwner(tx, ctx, entity);
       return entity;
     });
   },
@@ -156,6 +174,7 @@ export const EntityService = {
         await AuditService.record(tx, ctx, { action: "update", resourceType: "Entity", resourceId: id, changes });
         await WebhookService.emit(tx, ctx, "entity.updated", { entity: entityPayload(after), changes });
       }
+      if (after.ownerId && after.ownerId !== before.ownerId) await notifyEntityOwner(tx, ctx, after);
       return after;
     });
   },

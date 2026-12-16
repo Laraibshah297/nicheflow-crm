@@ -100,8 +100,8 @@ export const AutomationService = {
   },
 
   /** Daily sweep for date_field_due automations. Idempotent: safe to run several times a day. */
-  async runDaily(now = new Date()) {
-    const automations = await automationRepository.dueDateAutomations();
+  async runDaily(now = new Date(), opts: { tenantIds?: string[] } = {}) {
+    const automations = await automationRepository.dueDateAutomations(opts.tenantIds);
     const stats = { automations: automations.length, matched: 0, fired: 0, errors: 0 };
     for (const a of automations) {
       const parsed = parse(a);

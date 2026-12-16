@@ -5,13 +5,14 @@ import { ZodError } from "zod";
 import { kickWebhookDispatcher } from "@/server/actions/_dispatch";
 import { kpiTag } from "@/server/cache/dashboard";
 import { ApiKeyService, type ApiContext } from "@/server/services/api-key.service";
+import { RateLimiter } from "@/server/services/rate-limit.service";
 
 /**
  * REST v1 plumbing (docs/05 §4): Bearer API key → ApiContext, per-key rate limit, Idempotency-Key
  * replay for POST, RFC 7807 problem+json errors, webhook dispatch + KPI revalidation after writes.
  */
 
-export const RATE_LIMIT = 600; // requests per key per minute, per server instance
+export const RATE_LIMIT = 600; // requests per key per minute, across all server instances
 const MAX_BODY = 256 * 1024;
 
 export class ApiError extends Error {
@@ -50,18 +51,8 @@ function toProblem(e: unknown): Response {
   return problem(500, "Internal error", "Something went wrong. Try again; if it persists, contact support.");
 }
 
-// ── Rate limit: fixed 60 s window per key, in memory (per instance; see docs/06) ──
-const windows = new Map<string, { start: number; count: number }>();
-function rateLimit(keyId: string, now = Date.now()) {
-  const w = windows.get(keyId);
-  const cur = w && now - w.start < 60_000 ? w : { start: now, count: 0 };
-  cur.count++;
-  windows.set(keyId, cur);
-  if (windows.size > 10_000) for (const [k, v] of windows) if (now - v.start >= 60_000) windows.delete(k);
-  const reset = Math.ceil((cur.start + 60_000 - now) / 1000);
-  return { ok: cur.count <= RATE_LIMIT, remaining: Math.max(0, RATE_LIMIT - cur.count), reset };
-}
-export const __resetRateLimit = () => windows.clear();
+// Rate limit: fixed 60 s window per key, shared across instances (RateLimiter, docs/06 §3).
+const rateLimit = (keyId: string) => RateLimiter.hit(`api:${keyId}`, RATE_LIMIT, 60_000);
 
 export type RouteParams<P> = { params: Promise<P> };
 type Handler<P> = (req: Request, ctx: ApiContext, params: P, body: unknown) => Promise<{ status?: number; data: unknown; headers?: HeadersInit }>;
@@ -91,9 +82,9 @@ export function apiRoute<P = Record<string, never>>(handler: Handler<P>) {
     const ctx = await ApiKeyService.authenticate(token);
     if (!ctx) return problem(401, "Unauthorized", "Send a valid API key: Authorization: Bearer nf_live_…", {}, { "www-authenticate": 'Bearer realm="nicheflow"' });
 
-    const rl = rateLimit(ctx.apiKey.id);
-    const rlHeaders = { "x-ratelimit-limit": String(RATE_LIMIT), "x-ratelimit-remaining": String(rl.remaining), "x-ratelimit-reset": String(rl.reset) };
-    if (!rl.ok) return problem(429, "Too many requests", `Limit is ${RATE_LIMIT} requests a minute per key.`, {}, { ...rlHeaders, "retry-after": String(rl.reset) });
+    const rl = await rateLimit(ctx.apiKey.id);
+    const rlHeaders = { "x-ratelimit-limit": String(RATE_LIMIT), "x-ratelimit-remaining": String(rl.remaining), "x-ratelimit-reset": String(rl.resetSec) };
+    if (!rl.ok) return problem(429, "Too many requests", `Limit is ${RATE_LIMIT} requests a minute per key.`, {}, { ...rlHeaders, "retry-after": String(rl.resetSec) });
 
     const mutating = req.method !== "GET" && req.method !== "HEAD";
     let idem: { id: string } | null = null;

@@ -1,0 +1,21 @@
+import { expect, test } from "@playwright/test";
+import { W, login, uniq, users } from "./helpers";
+
+const pages = ["", "/entities", "/pipeline", "/tasks", "/invoices", "/notifications", "/entities/import"];
+
+test("core pages fit a phone screen and the bell is reachable", async ({ page }) => {
+  await login(page, users.admin, `${W}/tasks`);
+  // A long title is what pushes a list wider than the screen if a grid lets it.
+  await page.fill("#quick-task", `Phone the lab about the replacement crown shade for the upper left molar ${uniq()}`);
+  await page.getByRole("button", { name: "Add" }).click();
+  await expect(page.locator("[data-task]").filter({ hasText: "replacement crown shade" }).first()).toBeVisible();
+  for (const p of pages) {
+    await page.goto(`${W}${p}`);
+    await page.waitForLoadState("networkidle");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `horizontal overflow on ${p || "/"}`).toBeLessThanOrEqual(1);
+  }
+  const bell = page.locator("[data-bell]:visible").first();
+  await bell.click();
+  await expect(page.locator("[data-bell-panel]:visible")).toBeVisible();
+});

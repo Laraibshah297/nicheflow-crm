@@ -15,6 +15,7 @@ import { AuditService, diff } from "./audit.service";
 import { NotFoundError, ValidationError } from "./errors";
 import { ownerScope } from "./visibility";
 import { toJson, WebhookService } from "./webhook.service";
+import { NotificationService } from "./notification.service";
 
 const memberName = (m: { user: { name: string | null; email: string } } | null | undefined) => (m ? (m.user.name ?? m.user.email) : null);
 const tz = (ctx: ServiceContext) => ctx.timezone ?? "UTC";
@@ -67,6 +68,21 @@ function view(b: BookingRow, zone: string) {
   };
 }
 export type BookingView = ReturnType<typeof view>;
+
+/** Tell a booking's new assignee (not when you assign it to yourself). */
+async function notifyAssignee(tx: Tx, ctx: ServiceContext, b: BookingRow) {
+  if (!b.assigneeId) return;
+  const t = ctx.terminology;
+  const facts: Array<[string, string]> = [["When", describeSlot(b, tz(ctx))], [t.entity.singular, b.entity.name]];
+  if (b.entity.phone) facts.push(["Phone", b.entity.phone]);
+  await NotificationService.notify(tx, {
+    tenantId: ctx.tenantId, actorMembershipId: ctx.membershipId, membershipId: b.assigneeId, type: "booking.assigned",
+    title: `${t.booking.singular} with ${b.entity.name}: ${b.title}`,
+    path: `/w/${ctx.slug}/bookings?week=${localParts(b.startsAt, tz(ctx)).date}&open=${b.id}`,
+    facts,
+    ctaLabel: `Open ${t.booking.singular.toLowerCase()}`,
+  });
+}
 
 function describeSlot(b: { startsAt: Date; resource: string | null }, zone: string) {
   return `${formatDate(b.startsAt, { timezone: zone }, true)}${b.resource ? ` · ${b.resource}` : ""}`;
@@ -169,6 +185,7 @@ export const BookingService = {
       });
       await AuditService.record(tx, ctx, { action: "create", resourceType: "Booking", resourceId: b.id });
       await WebhookService.emit(tx, ctx, "appointment.scheduled", bookingPayload(b));
+      if (b.assigneeId) await notifyAssignee(tx, ctx, b);
       return view(b, tz(ctx));
     });
   },
@@ -186,6 +203,7 @@ export const BookingService = {
       });
       if (!after) throw new NotFoundError(ctx.terminology.booking.singular);
       await recordChange(tx, ctx, before, after, customData);
+      if (after.assigneeId && after.assigneeId !== before.assigneeId) await notifyAssignee(tx, ctx, after);
       return view(after, tz(ctx));
     });
   },

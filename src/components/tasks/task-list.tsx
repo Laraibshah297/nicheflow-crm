@@ -33,10 +33,10 @@ export function TaskList({ groups, hrefFor, showAssignee }: { groups: Group[]; h
   }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {groups.map((g) => (
-        <section key={g.key} aria-labelledby={`grp-${g.key}`} className="grid gap-1">
+        <section key={g.key} aria-labelledby={`grp-${g.key}`} className="grid grid-cols-1 gap-1">
           <h2 id={`grp-${g.key}`} className={cn("flex items-center gap-2 text-sm font-semibold", g.key === "overdue" && "text-destructive")}>
             {g.key === "overdue" && <AlertCircle className="size-4" aria-hidden />}
             {g.label} <span className="font-normal text-muted-foreground tabular-nums">{g.tasks.length}</span>

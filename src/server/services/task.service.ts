@@ -1,5 +1,5 @@
 import { can, ForbiddenError } from "@/lib/rbac";
-import { dueInstant, taskDue, type DueWhen } from "@/lib/tasks";
+import { dueInstant, dueLabel, taskDue, type DueWhen } from "@/lib/tasks";
 import { createTaskSchema, type CreateTaskInput } from "@/lib/validation/records";
 import { taskRepository, type TaskRow } from "@/server/repositories/task.repository";
 import { tenantRepository } from "@/server/repositories/tenant.repository";
@@ -10,6 +10,7 @@ import { AuditService, diff } from "./audit.service";
 import { NotFoundError, ValidationError } from "./errors";
 import { resolveLinks } from "./record-links";
 import { ownerScope } from "./visibility";
+import { NotificationService } from "./notification.service";
 import { enqueueEvent } from "./webhook-outbox";
 
 const memberName = (m: { user: { name: string | null; email: string } } | null | undefined) => (m ? (m.user.name ?? m.user.email) : null);
@@ -53,6 +54,24 @@ const GROUPS: Array<{ key: DueWhen; label: string }> = [
   { key: "later", label: "Later" },
   { key: "none", label: "No due date" },
 ];
+
+/** "You were assigned …" / "… is due" for the task's assignee (never for your own action). */
+function taskNotice(t: TaskRow, slug: string, zone: string, terms: Terminology, kind: "task.assigned" | "task.due") {
+  const facts: Array<[string, string]> = [];
+  if (t.dueAt) facts.push(["Due", dueLabel(t.dueAt, t.dueAllDay, zone)]);
+  if (t.entity) facts.push([terms.entity.singular, t.entity.name]);
+  if (t.deal) facts.push([terms.deal.singular, t.deal.title]);
+  facts.push(["Priority", t.priority.charAt(0) + t.priority.slice(1).toLowerCase()]);
+  const noun = terms.task.singular;
+  return {
+    type: kind,
+    title: kind === "task.assigned" ? `New ${noun.toLowerCase()}: ${t.title}` : `${noun} due: ${t.title}`,
+    body: t.description?.slice(0, 300) ?? null,
+    path: `/w/${slug}/tasks?open=${t.id}`,
+    facts,
+    ctaLabel: `Open ${noun.toLowerCase()}`,
+  };
+}
 
 async function assertAssignee(ctx: ServiceContext, tx: Parameters<typeof tenantRepository.isMember>[0], id: string | null) {
   if (id && !(await tenantRepository.isMember(tx, ctx.tenantId, id))) throw new ValidationError("Assignee must be a workspace member.");
@@ -106,6 +125,12 @@ export const TaskService = {
         ...links,
       });
       await AuditService.record(tx, ctx, { action: "create", resourceType: "Task", resourceId: task.id });
+      if (task.assigneeId) {
+        await NotificationService.notify(tx, {
+          tenantId: ctx.tenantId, actorMembershipId: ctx.membershipId, membershipId: task.assigneeId,
+          ...taskNotice(task, ctx.slug, tz(ctx), ctx.terminology, "task.assigned"),
+        });
+      }
       return view(task, tz(ctx));
     });
   },
@@ -140,6 +165,12 @@ export const TaskService = {
       });
       const changes = diff(pick(before), pick(after));
       if (Object.keys(changes).length) await AuditService.record(tx, ctx, { action: "update", resourceType: "Task", resourceId: id, changes });
+      if (after.assigneeId && after.assigneeId !== before.assigneeId) {
+        await NotificationService.notify(tx, {
+          tenantId: ctx.tenantId, actorMembershipId: ctx.membershipId, membershipId: after.assigneeId,
+          ...taskNotice(after, ctx.slug, tz(ctx), ctx.terminology, "task.assigned"),
+        });
+      }
       return view(after, tz(ctx));
     });
   },
@@ -167,7 +198,8 @@ export const TaskService = {
   /**
    * Cron (every minute): emit `task.due` once per task — timed tasks an hour ahead, all-day tasks
    * at 09:00 local on the day. Claim + enqueue share one transaction, so an event is never lost or
-   * doubled. Webhooks only: automations do not run on cron-emitted task.due.
+   * doubled. Webhooks only: automations do not run on cron-emitted task.due. The assignee also gets a
+   * notification (and an email unless they opted out).
    */
   async emitDue(now = new Date(), opts: { batch?: number; tenantIds?: string[] } = {}) {
     const batch = opts.batch ?? 200;
@@ -179,6 +211,12 @@ export const TaskService = {
         for (const t of await taskRepository.loadMany(tx, claimed.map((c) => c.id))) {
           const scope = { tenantId: t.tenant.id, slug: t.tenant.slug, niche: t.tenant.nicheKey as NicheKey, terminology: t.tenant.terminology as unknown as Terminology };
           await enqueueEvent(tx, scope, "task.due", taskPayload(t));
+          if (t.assigneeId) {
+            await NotificationService.notify(tx, {
+              tenantId: t.tenant.id, actorMembershipId: null, membershipId: t.assigneeId,
+              ...taskNotice(t, t.tenant.slug, t.tenant.timezone, scope.terminology, "task.due"),
+            });
+          }
         }
         return claimed.length;
       });

@@ -1,3 +1,4 @@
+import { Upload } from "lucide-react";
 import { can } from "@/lib/rbac";
 import { ExportButton } from "@/components/crm/export-button";
 import type { Metadata } from "next";
@@ -55,7 +56,12 @@ export default async function EntitiesPage({ params, searchParams }: Props) {
             {filtered && " match"}
           </p>
         </div>
-        {can(ctx.role, "records.export") && list.total > 0 && <ExportButton slug={ctx.slug} resource="entities" params={sp} />}
+        <div className="flex flex-wrap gap-2">
+          {can(ctx.role, "records.import") && (
+            <Button asChild variant="outline"><Link href={`/w/${ctx.slug}/entities/import`} data-import-link><Upload /> Import</Link></Button>
+          )}
+          {can(ctx.role, "records.export") && list.total > 0 && <ExportButton slug={ctx.slug} resource="entities" params={sp} />}
+        </div>
       </div>
 
       <RecordsToolbar target="ENTITY" tags={tags} />

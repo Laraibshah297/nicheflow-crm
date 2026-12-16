@@ -10,6 +10,7 @@ import { TenantService, createWorkspaceSchema } from "@/server/services/tenant.s
 import { BlueprintService } from "@/server/services/blueprint.service";
 import type { NicheBlueprint, NicheKey, Terminology } from "@/types/blueprint";
 import { toActionError } from "./_result";
+import { kickDispatchers } from "./_dispatch";
 
 async function rememberWorkspace(slug: string) {
   (await cookies()).set(LAST_WORKSPACE_COOKIE, slug, {
@@ -56,6 +57,7 @@ export async function createWorkspaceAction(
         inviteErrors.push(`${row.email}: ${e instanceof Error ? e.message : "could not invite"}`);
       }
     }
+    if (invited) kickDispatchers(); // invitation emails
     return { ok: true, data: { slug: tenant.slug, invited, inviteErrors } };
   } catch (e) {
     return toActionError(e);

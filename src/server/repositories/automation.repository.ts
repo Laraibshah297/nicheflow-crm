@@ -47,9 +47,9 @@ export const automationRepository = {
 
   // ── Daily sweep (system worker) ───────────────────────────────────────────
   /** Every enabled date_field_due automation with the tenant data needed to act on it. */
-  dueDateAutomations() {
+  dueDateAutomations(tenantIds?: string[]) {
     return prisma.automation.findMany({
-      where: { enabled: true, trigger: { path: ["type"], equals: "date_field_due" }, tenant: { deletedAt: null } },
+      where: { enabled: true, trigger: { path: ["type"], equals: "date_field_due" }, tenant: { deletedAt: null }, ...(tenantIds ? { tenantId: { in: tenantIds } } : {}) },
       include: { tenant: { select: { id: true, slug: true, nicheKey: true, terminology: true, timezone: true } } },
     });
   },

@@ -15,6 +15,7 @@ export const CAPABILITIES = {
   "records.delete": "MANAGER",
   "records.reassign": "MANAGER",
   "records.export": "MANAGER",
+  "records.import": "MANAGER",
   "invoices.settle": "MANAGER",
   "settings.general": "ADMIN",
   "settings.pipelines": "ADMIN",

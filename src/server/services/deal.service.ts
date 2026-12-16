@@ -18,6 +18,7 @@ import { AuditService, diff } from "./audit.service";
 import { NotFoundError, ValidationError } from "./errors";
 import { ownerScope } from "./visibility";
 import { toJson, WebhookService } from "./webhook.service";
+import { NotificationService } from "./notification.service";
 
 type Params = Record<string, string | string[] | undefined>;
 type StageRow = Pick<PipelineStage, "id" | "key" | "name" | "pipelineId" | "isWon" | "isLost" | "probability">;
@@ -94,6 +95,22 @@ async function changeStage(tx: Tx, ctx: ServiceContext, before: Deal, from: Stag
     await WebhookService.emit(tx, ctx, status === "WON" ? "deal.won" : "deal.lost", { ...base, stage: stagePayload(to) });
   }
   return after;
+}
+
+/** Tell a deal's new owner (not when you assign it to yourself). */
+async function notifyDealOwner(tx: Tx, ctx: ServiceContext, d: Deal, entityName: string | null) {
+  if (!d.ownerId) return;
+  const t = ctx.terminology;
+  const facts: Array<[string, string]> = [];
+  if (entityName) facts.push([t.entity.singular, entityName]);
+  facts.push(["Value", d.value.toString()]);
+  await NotificationService.notify(tx, {
+    tenantId: ctx.tenantId, actorMembershipId: ctx.membershipId, membershipId: d.ownerId, type: "deal.assigned",
+    title: `${t.deal.singular} assigned to you: ${d.title}`,
+    path: `/w/${ctx.slug}/pipeline?open=${d.id}`,
+    facts,
+    ctaLabel: `Open ${t.deal.singular.toLowerCase()}`,
+  });
 }
 
 async function requireStage(tx: Tx, ctx: ServiceContext, stageId: string) {
@@ -303,6 +320,7 @@ export const DealService = {
       });
       await AuditService.record(tx, ctx, { action: "create", resourceType: "Deal", resourceId: deal.id });
       await WebhookService.emit(tx, ctx, "deal.created", { deal: dealPayload(deal), entity: entityPayload(entity), stage: stagePayload(stage) });
+      if (deal.ownerId) await notifyDealOwner(tx, ctx, deal, entity.name);
       return deal;
     });
   },
@@ -341,6 +359,7 @@ export const DealService = {
       if (Object.keys(changes).length) {
         await AuditService.record(tx, ctx, { action: "update", resourceType: "Deal", resourceId: id, changes });
       }
+      if (after.ownerId && after.ownerId !== before.ownerId) await notifyDealOwner(tx, ctx, after, null);
 
       // Stage picked in the form: same rules and events as a board move (card goes to the bottom).
       if (input.stageId !== before.stageId) {

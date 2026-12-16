@@ -1,7 +1,9 @@
 "use server";
 
-import { AuthError } from "next-auth";
+import { headers } from "next/headers";
+import { AuthError, CredentialsSignin } from "next-auth";
 import { signIn, signOut } from "@/auth";
+import { clientIp } from "@/lib/client-ip";
 import type { ActionResult } from "@/lib/utils";
 import { AuthService, signInSchema, signUpSchema } from "@/server/services/auth.service";
 import { toActionError } from "./_result";
@@ -21,17 +23,28 @@ function safeRedirect(url: unknown): string {
   }
 }
 
+const TOO_MANY = "Too many failed attempts for this account. Wait 15 minutes and try again.";
+
 /** `signIn(..., { redirect: false })` reports some failures in the returned URL instead of throwing. */
-async function credentialsSignIn(email: string, password: string): Promise<boolean> {
-  const result: unknown = await signIn("credentials", { email, password, redirect: false });
-  return !(typeof result === "string" && /[?&]error=/.test(result));
+async function credentialsSignIn(email: string, password: string): Promise<"ok" | "invalid" | "rate_limited"> {
+  try {
+    const result: unknown = await signIn("credentials", { email, password, redirect: false });
+    if (typeof result === "string" && /[?&]error=/.test(result)) return /[?&]code=rate_limited/.test(result) ? "rate_limited" : "invalid";
+    return "ok";
+  } catch (e) {
+    if (e instanceof CredentialsSignin) return e.code === "rate_limited" ? "rate_limited" : "invalid";
+    throw e;
+  }
 }
 
 export async function signUpAction(input: unknown, callbackUrl?: string): Promise<ActionResult<{ redirectTo: string }>> {
   try {
     const data = signUpSchema.parse(input);
+    if (!(await AuthService.signupAllowed(clientIp(await headers())))) {
+      return { ok: false, error: "Too many sign-ups from your network. Try again in an hour." };
+    }
     await AuthService.register(data);
-    if (!(await credentialsSignIn(data.email, data.password))) {
+    if ((await credentialsSignIn(data.email, data.password)) !== "ok") {
       return { ok: false, error: "Account created, but sign-in failed. Please log in." };
     }
     // From an invite link the user joins that workspace instead of creating one.
@@ -45,9 +58,9 @@ export async function signUpAction(input: unknown, callbackUrl?: string): Promis
 export async function signInAction(input: unknown, callbackUrl?: string): Promise<ActionResult<{ redirectTo: string }>> {
   try {
     const data = signInSchema.parse(input);
-    if (!(await credentialsSignIn(data.email, data.password))) {
-      return { ok: false, code: "UNAUTHENTICATED", error: "Incorrect email or password." };
-    }
+    const outcome = await credentialsSignIn(data.email, data.password);
+    if (outcome === "rate_limited") return { ok: false, error: TOO_MANY };
+    if (outcome !== "ok") return { ok: false, code: "UNAUTHENTICATED", error: "Incorrect email or password." };
     return { ok: true, data: { redirectTo: safeRedirect(callbackUrl) } };
   } catch (e) {
     if (e instanceof AuthError) return { ok: false, code: "UNAUTHENTICATED", error: "Incorrect email or password." };

@@ -327,6 +327,55 @@ idempotency records older than 24 h.
   (`WorkspaceAdminService.RETENTION_DAYS`). Owners can first download everything as one JSON
   document (`workspace.export`), streamed page by page; secrets and password hashes are excluded.
 
+## 6c. Email, notifications and share links (Phase 9)
+
+- **Email outbox.** Nothing sends mail inside a request. Services call
+  `emailRepository.enqueue(tx, tenantId, …)` in the same transaction as the change that causes the
+  mail, writing an `EmailMessage` row (`PENDING`). `EmailDispatcher.run()` leases due rows with
+  `FOR UPDATE SKIP LOCKED` (safe with several instances), sends through the configured transport
+  and marks them `SENT`, or retries after 1 m → 5 m → 30 m → 2 h (5 attempts). SMTP 5xx answers are
+  permanent (`FAILED` at once); mail for a deleted workspace is never sent. It runs after the
+  response via `kickDispatchers()` (`after()`, together with the webhook dispatcher) and every
+  minute from `/api/cron/webhooks`.
+- **Transports** (`src/server/email/transport.ts`): `smtp` (nodemailer, `SMTP_URL`) or `log`
+  (prints to the server log and marks the mail sent — the default without `SMTP_URL`; warns once
+  in production). The `From` is `"<Workspace> via NicheFlow" <EMAIL_FROM>`; replies go to the
+  member who acted (`Reply-To`). Templates are built by `renderEmail()` (`src/lib/email.ts`):
+  inline-styled HTML plus a plain-text part, every interpolated value escaped, subjects stripped
+  of CR/LF. Settings → General shows the transport and the last 20 messages.
+- **What sends mail:** member invites (link to `/invite/<token>`), "Email" on an invoice or quote,
+  and notifications the member has not switched off.
+- **In-app notifications.** `NotificationService.notify(tx, …)` writes a `Notification` for the
+  member and, unless their `Membership.notificationPrefs.email[type] === false`, queues an email.
+  Types: `task.assigned`, `task.due`, `entity.assigned`, `deal.assigned`, `booking.assigned`.
+  Nobody is notified about their own action. The bell (sidebar / mobile header) polls
+  `/api/w/:slug/notifications` every 60 s and on focus; `/w/:slug/notifications` lists all and
+  holds the email preferences. Read notifications are purged after 90 days.
+- **Share links.** "Copy link" or sending an invoice/quote creates a 32-byte random token; the DB
+  keeps its SHA-256 (`shareTokenHash`, looked up) and an AES-GCM copy (`shareTokenEnc`) so the
+  same link can be shown again. `/share/invoices/<token>` is public, `noindex`,
+  `no-referrer`, and shows only the document (workspace name, record name/contact, lines,
+  totals). It records the first view (`viewedAt`, "Viewed by client" in the drawer). A void
+  document says so; deleting the record or workspace makes the link 404.
+- **Rate limits.** `RateLimiter` (fixed window) stores counters in `rate_limit_buckets` with one
+  atomic upsert per hit, so limits hold across instances; it fails open if the store errors.
+  Login: 10 failures per email and 100 per IP per 15 min; sign-up: 10 per IP per hour; REST API:
+  600 per key per minute. `RATE_LIMIT_STORE=memory` keeps counters in process (tests / one box).
+
+## 6d. CSV import (Phase 9)
+
+`/w/:slug/entities/import` (MANAGER+, `records.import`). The browser parses the file
+(`parseCsv`: RFC 4180, BOM, `,` `;` or tab, ≤ 10 000 rows / 5 MB) and guesses a mapping from
+headers to core fields (name, first/last name, email, phone, tags, kind, owner) and custom fields
+(`guessMapping`). Rows go to `importEntitiesAction` in chunks of ≤ 250 — first as a dry run that
+reports per row (`ready`, `update`, `duplicate`, `error`), then for real. The server re-validates
+everything with the same Zod schemas as the record form (`entityCoreSchema`,
+`buildCustomDataSchema`); the client's parsing is never trusted. Duplicates (same email or
+normalised phone, in the file or in the workspace) are skipped, updated (fill-in, tags unioned,
+nothing cleared) or created anyway. Owners are matched by member email. Imported records get
+`source = "import"` and an optional batch tag; one `import` audit row is written per chunk.
+Imports do not fire webhooks, automations or notifications (a bulk load would flood them).
+
 ## 7. Auth
 
 Auth.js v5, JWT strategy (edge-friendly middleware), Prisma adapter for users/accounts.

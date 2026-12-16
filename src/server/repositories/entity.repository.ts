@@ -90,6 +90,16 @@ export const entityRepository = {
     return rows[0] ? tx.entity.findFirst({ where: { id: rows[0].id, tenantId } }) : null;
   },
 
+  /** Import duplicate check: live records whose email (case-insensitive) or normalised phone matches. */
+  findMatches(tx: Tx, tenantId: string, emails: string[], phones: string[]) {
+    if (!emails.length && !phones.length) return Promise.resolve([] as Array<{ id: string; email: string | null; phone: string | null }>);
+    return tx.$queryRaw<Array<{ id: string; email: string | null; phone: string | null }>>(Prisma.sql`
+      SELECT id, email, phone FROM entities
+      WHERE "tenantId" = ${tenantId} AND "deletedAt" IS NULL
+        AND (lower(email) = ANY(${emails}::text[]) OR regexp_replace(phone, '[\\s()-]', '', 'g') = ANY(${phones}::text[]))
+      ORDER BY "createdAt" ASC`);
+  },
+
   /** Lightweight name search for pickers (e.g. choosing a deal's record). */
   search(tenantId: string, q: string, ownerId?: string) {
     const term = q.trim();

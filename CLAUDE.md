@@ -38,6 +38,7 @@ npm run build            # Production build (also type-checks)
 npm run typecheck        # tsc --noEmit
 npm run lint             # next lint
 npm run test             # vitest run
+npm run e2e              # playwright test (needs `npm run build` + seeded DB; port 3100)
 npm run db:up            # docker compose up -d postgres
 npm run db:migrate       # prisma migrate dev
 npm run db:seed          # tsx prisma/seed.ts — one demo workspace per niche
@@ -183,8 +184,24 @@ src/
   (`/api/w/[slug]/data-export`, `workspace.export`), delete workspace (type slug; soft delete,
   keys revoked, webhooks disabled) purged after 30 days by `/api/cron/daily`. Dental/medical show
   a "not a certified EHR" notice (`CLINICAL_NICHES`).
-- **Next:** notifications/email (task reminders, invoice sending), CSV import, shared rate-limit
-  store, Playwright suite in CI, billing.
+- **Phase 9 (done):** Email outbox (`EmailMessage`, written in the causing transaction;
+  `EmailDispatcher` with SKIP LOCKED leases, retries 1m→2h, 5xx = bounce) and transports
+  (`src/server/email/transport.ts`: SMTP via `SMTP_URL`, else `log`); templates via `renderEmail()`
+  (`src/lib/email.ts`, always escape). `kickDispatchers()` runs webhooks + email after the response.
+  Invites are emailed. In-app notifications (`NotificationService.notify(tx, …)` → `Notification`
+  + optional email; assignee/owner changes on tasks, deals, records, bookings, and `task.due`; never
+  for your own action): bell in the shell, `/w/[slug]/notifications` with per-type email
+  preferences (`Membership.notificationPrefs`). Invoices/quotes: "Email" (DRAFT → SENT, EMAIL
+  activity) and "Copy link" → public `/share/invoices/[token]` (hashed token + encrypted copy,
+  `viewedAt`). CSV import (`/w/[slug]/entities/import`, `records.import` = MANAGER+; client parses,
+  server re-validates in ≤250-row chunks; dry run → skip/update/create duplicates → batch tag; no
+  events fired). Shared Postgres rate limiter (`RateLimiter`, `rate_limit_buckets`) for the API,
+  login lockout (10 per email / 15 min) and sign-up. `/api/cron/daily` housekeeping prunes old
+  email, read notifications and buckets. Playwright suite in `e2e/` (`npm run e2e`) and GitHub
+  Actions CI (`.github/workflows/ci.yml`).
+- **Next:** billing (Stripe subscriptions + plan gates), quote acceptance from the share page,
+  password reset (needs email — now available), Trash/restore for soft-deleted records, CSV import
+  for deals, digest emails.
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`
@@ -197,6 +214,11 @@ forms live in `src/lib/validation/*` (never import services into client componen
 
 Config notes: Prisma reads `prisma.config.ts` (loads `.env` via dotenv; seed command lives there).
 `tests/*.db.test.ts` need `DATABASE_URL` and are skipped without it.
+
+Email/notification notes: never send mail inline — enqueue with `emailRepository.enqueue(tx, …)`
+(or `NotificationService.notify(tx, …)`) inside the write's transaction, then `kickDispatchers()`
+from the action. E2E specs use the `data-*` hooks in components (`data-bell`, `data-import-*`,
+`data-send-panel`…); keep them when restyling.
 
 ## 10. Definition of done for a change
 
