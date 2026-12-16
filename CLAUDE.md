@@ -226,8 +226,14 @@ src/
   `appointment.scheduled`, notifies (`booking.requested`), emails the client a
   `/book/[slug]/manage/[token]` link to cancel (`reason: "client_cancelled"`). Honeypot + per-IP
   and per-email limits. "Booked online" badge in the drawer.
-- **Next:** billing (provider-agnostic: manual payments / plan limits first), 2FA, booking import,
-  booking reminders (email/SMS) and an .ics attachment.
+- **Phase 13 (done):** Client booking reminders. `Tenant.settings.bookingReminders` (Settings →
+  Booking page, ADMIN: on/off, 1–168 h before, note). `BookingReminderService.runDue` from the
+  every-minute webhooks cron claims due bookings (`Booking.reminderSentAt`, SKIP LOCKED), reuses or
+  mints the manage link (`manageTokenEnc`), emails `booking.reminder` when the record has an email
+  and always queues `appointment.reminder_due` (webhooks only; for WhatsApp/SMS via n8n). Moving a
+  booking clears the stamp. Manage page: "I'll be there" (SCHEDULED → CONFIRMED,
+  `appointment.updated` `source: "client"`) and "Add to calendar" (`calendar.ics`, `src/lib/ics.ts`).
+- **Next:** billing (provider-agnostic: manual payments / plan limits first), 2FA, booking import.
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`

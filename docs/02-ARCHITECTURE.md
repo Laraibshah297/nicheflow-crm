@@ -348,7 +348,7 @@ idempotency records older than 24 h.
 - **In-app notifications.** `NotificationService.notify(tx, …)` writes a `Notification` for the
   member and, unless their `Membership.notificationPrefs.email[type] === false`, queues an email.
   Types: `task.assigned`, `task.due`, `entity.assigned`, `deal.assigned`, `booking.assigned`,
-  `booking.requested` (public booking page, Phase 12), `quote.responded`.
+  `booking.requested` (a client books, confirms or cancels online, Phases 12–13), `quote.responded`.
   Nobody is notified about their own action. The bell (sidebar / mobile header) polls
   `/api/w/:slug/notifications` every 60 s and on focus; `/w/:slug/notifications` lists all and
   holds the email preferences. Read notifications are purged after 90 days.
@@ -464,6 +464,31 @@ SCHEDULED/CONFIRMED and in the future the client can cancel with an optional rea
 notes, activity, audit, `appointment.cancelled` (`reason: "client_cancelled"`), notification, and
 a `booking.cancelled` email. Manage links keep working after the page is turned off. Staff see a
 "Booked online" badge in the booking drawer.
+
+## 6h. Client booking reminders (Phase 13)
+
+Settings → Booking page → Client reminders (ADMIN) stores `Tenant.settings.bookingReminders`
+(`{ enabled, hoursBefore 1–168 (default 24), note }`, `src/lib/booking-reminders.ts`). It applies
+to every SCHEDULED/CONFIRMED booking, whoever made it. The every-minute `/api/cron/webhooks`
+runs `BookingReminderService.runDue`: one SQL statement claims due bookings across tenants
+(`startsAt` within the tenant's lead time and still ahead, `reminderSentAt` null, workspace live,
+reminders on) with `FOR UPDATE SKIP LOCKED`, stamping `reminderSentAt` in the same transaction
+that sends — so a reminder goes once. Skipped: bookings made in the last 15 minutes, and
+booking-page bookings made inside the window (they just got their confirmation). Moving a
+booking (`BookingService.update` with a new start) clears `reminderSentAt`.
+
+For each claimed booking: the manage link is reused (`manageTokenEnc`, AES-GCM) or minted (staff
+bookings get one now, so any client can confirm/cancel); when the record has an email a
+`booking.reminder` email (confirm/cancel button, optional note) and a SYSTEM activity are
+written; and `appointment.reminder_due` is queued for webhooks either way (`reminder: {
+hoursBefore, emailed, manageUrl }`) — the hook for WhatsApp/SMS through n8n, with no SMS provider
+in the app. Like `task.due`, cron events reach webhooks only, not automations.
+
+The manage page (`/book/:slug/manage/:token`) now also offers "I'll be there"
+(`confirmPublicBookingAction`: SCHEDULED → CONFIRMED, activity, actor-less audit,
+`appointment.updated` with `changes.status` and `source: "client"`, `booking.requested`
+notification) and "Add to calendar" (`/book/:slug/manage/:token/calendar.ics`, `src/lib/ics.ts`:
+UTC times, escaped and folded lines, STATUS follows the booking). The drawer shows "Reminder sent".
 
 ## 7. Auth
 

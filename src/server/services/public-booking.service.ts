@@ -9,7 +9,8 @@ import {
   type BookingPageConfig,
   type BookingPageInput,
 } from "@/lib/booking-page";
-import { newToken, sha256Hex } from "@/lib/crypto";
+import { encryptSecret, newToken, sha256Hex } from "@/lib/crypto";
+import { buildIcs } from "@/lib/ics";
 import { appLink, renderEmail } from "@/lib/email";
 import { formatDate, formatMoney } from "@/lib/format";
 import { localParts, zonedToUtc, addDaysIso } from "@/lib/time";
@@ -177,7 +178,7 @@ export const PublicBookingService = {
       const notes = [`Booked online by ${input.name} · ${input.email}${input.phone ? ` · ${input.phone}` : ""}`, input.note].filter(Boolean).join("\n\n");
       const b = await bookingRepository.create(tx, tenant.id, {
         entityId, assigneeId: slot.assigneeId, resource: service.resource, startsAt: slot.startsAt, endsAt: slot.endsAt,
-        title: service.name, status: page.autoConfirm ? "CONFIRMED" : "SCHEDULED", notes, source: "booking_page", manageTokenHash: sha256Hex(token),
+        title: service.name, status: page.autoConfirm ? "CONFIRMED" : "SCHEDULED", notes, source: "booking_page", manageTokenHash: sha256Hex(token), manageTokenEnc: encryptSecret(token),
       });
       const when = whenText(b.startsAt, zone);
       await activityRepository.create(tx, tenant.id, {
@@ -231,14 +232,82 @@ export const PublicBookingService = {
       name: b.entity.name,
       status: b.status,
       cancellable: (b.status === "SCHEDULED" || b.status === "CONFIRMED") && b.startsAt > now,
+      confirmable: b.status === "SCHEDULED" && b.startsAt > now,
+      upcoming: (b.status === "SCHEDULED" || b.status === "CONFIRMED") && b.endsAt > now,
       bookingPageOpen: readBookingPage(b.tenant.settings).enabled,
     };
+  },
+
+  /** "Add to calendar": an .ics file for the booking behind a manage link. null = unknown link. */
+  async calendar(token: string) {
+    if (!MANAGE_TOKEN_RE.test(token)) return null;
+    const b = await publicBookingRepository.findByManageHash(sha256Hex(token));
+    if (!b) return null;
+    const url = appLink(`/book/${b.tenant.slug}/manage/${token}`);
+    return {
+      slug: b.tenant.slug,
+      filename: `${b.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "booking"}.ics`,
+      body: buildIcs({
+        uid: `${b.id}@nicheflow`,
+        start: b.startsAt,
+        end: b.endsAt,
+        summary: `${b.title} — ${b.tenant.name}`,
+        description: `Manage or cancel: ${url}`,
+        location: b.tenant.name,
+        url,
+        status: b.status === "CANCELLED" || b.status === "NO_SHOW" ? "CANCELLED" : b.status === "SCHEDULED" ? "TENTATIVE" : "CONFIRMED",
+        sequence: Math.floor(b.updatedAt.getTime() / 1000) % 2_000_000_000,
+        stamp: b.updatedAt,
+      }),
+    };
+  },
+
+  /**
+   * The client confirms they'll come (SCHEDULED → CONFIRMED), e.g. from a reminder. Activity,
+   * actor-less audit, `appointment.updated` (`changes.status`, `source: "client"`), and a
+   * `booking.requested` notification to the assignee (else owners/admins).
+   */
+  async confirm(token: string, ip: string, now = new Date()) {
+    if (!MANAGE_TOKEN_RE.test(token)) throw new NotFoundError("Booking");
+    if (!(await RateLimiter.hit(`book-manage:${ip}`, PUBLIC_BOOKING_LIMITS.cancelsPerIp, HOUR)).ok) throw new ValidationError("Too many attempts. Try again in an hour.");
+    const found = await publicBookingRepository.findByManageHash(sha256Hex(token));
+    if (!found) throw new NotFoundError("Booking");
+    const tenant = found.tenant;
+    const t = terms(tenant);
+    const noun = t.booking.singular.toLowerCase();
+    if (found.status === "CONFIRMED") return { status: "CONFIRMED" as const };
+    if (found.status !== "SCHEDULED") throw new ValidationError(`This ${noun} is ${found.status.toLowerCase().replace("_", "-")} and can't be confirmed.`);
+    if (found.startsAt <= now) throw new ValidationError(`This ${noun} has already started.`);
+    const zone = tenant.timezone;
+    await withTransaction(async (tx) => {
+      const after = await bookingRepository.update(tx, tenant.id, found.id, { status: "CONFIRMED" });
+      if (!after) throw new NotFoundError("Booking");
+      const when = whenText(after.startsAt, zone);
+      await activityRepository.create(tx, tenant.id, {
+        type: "SYSTEM", entityId: after.entityId, dealId: after.dealId, authorId: null,
+        body: `${t.booking.singular} confirmed online by the client: ${after.title} — ${when}`,
+      });
+      await AuditService.recordSystem(tx, tenant.id, { action: "update", resourceType: "Booking", resourceId: after.id, changes: { status: ["SCHEDULED", "CONFIRMED"], via: "manage_link" } });
+      await WebhookService.emit(tx, scopeOf(tenant), "appointment.updated", { ...bookingPayload(after), changes: { status: ["SCHEDULED", "CONFIRMED"] }, source: "client" });
+      const recipients = after.assigneeId ? [after.assigneeId] : await admins(tenant.id);
+      for (const membershipId of recipients) {
+        await NotificationService.notify(tx, {
+          tenantId: tenant.id, actorMembershipId: null, membershipId, type: "booking.requested",
+          title: `${after.entity.name} confirmed ${after.title}`,
+          body: `Confirmed from their link.`,
+          path: `/w/${tenant.slug}/bookings?week=${localParts(after.startsAt, zone).date}&open=${after.id}`,
+          facts: [["When", when], [t.entity.singular, after.entity.name]],
+          ctaLabel: `Open ${noun}`,
+        });
+      }
+    });
+    return { status: "CONFIRMED" as const };
   },
 
   /** The client cancels from the manage link (while active and in the future). */
   async cancel(token: string, raw: { reason?: unknown }, ip: string, now = new Date()) {
     if (!MANAGE_TOKEN_RE.test(token)) throw new NotFoundError("Booking");
-    if (!(await RateLimiter.hit(`book-cancel:${ip}`, PUBLIC_BOOKING_LIMITS.cancelsPerIp, HOUR)).ok) throw new ValidationError("Too many attempts. Try again in an hour.");
+    if (!(await RateLimiter.hit(`book-manage:${ip}`, PUBLIC_BOOKING_LIMITS.cancelsPerIp, HOUR)).ok) throw new ValidationError("Too many attempts. Try again in an hour.");
     const reason = String(raw.reason ?? "").trim().slice(0, 500);
     const found = await publicBookingRepository.findByManageHash(sha256Hex(token));
     if (!found) throw new NotFoundError("Booking");
@@ -268,7 +337,7 @@ export const PublicBookingService = {
         await NotificationService.notify(tx, {
           tenantId: tenant.id, actorMembershipId: null, membershipId, type: "booking.requested",
           title: `${after.entity.name} cancelled ${after.title}`,
-          body: reason ? `“${reason.slice(0, 300)}”` : "Cancelled from the booking page.",
+          body: reason ? `“${reason.slice(0, 300)}”` : "Cancelled from their link.",
           path: `/w/${tenant.slug}/bookings?week=${localParts(after.startsAt, zone).date}&open=${after.id}`,
           facts: [["When", when], [t.entity.singular, after.entity.name]],
           ctaLabel: `Open ${noun}`,

@@ -3,8 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import type { BookingPageInput } from "@/lib/booking-page";
+import type { BookingRemindersInput } from "@/lib/booking-reminders";
 import { clientIp } from "@/lib/client-ip";
 import type { ActionResult } from "@/lib/utils";
+import { BookingReminderService } from "@/server/services/booking-reminder.service";
 import { BookingPageService, PublicBookingService } from "@/server/services/public-booking.service";
 import { kickDispatchers } from "./_dispatch";
 import { toActionError } from "./_result";
@@ -42,6 +44,24 @@ export async function cancelPublicBookingAction(token: string, input: { reason?:
   } catch (e) {
     return toActionError(e);
   }
+}
+
+export async function confirmPublicBookingAction(token: string): Promise<ActionResult<{ status: "CONFIRMED" }>> {
+  try {
+    const data = await PublicBookingService.confirm(String(token), clientIp(await headers()));
+    kickDispatchers();
+    return { ok: true, data };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+/** Settings → Booking page → Reminders (ADMIN). */
+export async function saveBookingRemindersAction(slug: string, input: BookingRemindersInput) {
+  return settingsAction(slug, "settings.general", async (ctx) => {
+    await BookingReminderService.save(ctx, input);
+    return null;
+  });
 }
 
 /** Settings → Booking page (ADMIN). */

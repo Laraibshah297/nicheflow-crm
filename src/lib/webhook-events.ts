@@ -12,6 +12,7 @@ export const EVENT_DESCRIPTIONS: Record<DomainEvent, string> = {
   "appointment.scheduled": "A booking is created",
   "appointment.updated": "A booking changes",
   "appointment.cancelled": "A booking is cancelled",
+  "appointment.reminder_due": "A booking's client reminder is due (sent by email when the record has one; use it for WhatsApp/SMS)",
   "task.due": "A task is due within the hour",
   "invoice.paid": "An invoice is marked paid",
   "quote.accepted": "A quote is accepted (by the client on its share page, or marked by staff)",

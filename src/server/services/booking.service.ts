@@ -63,6 +63,7 @@ function view(b: BookingRow, zone: string) {
     status: b.status,
     notes: b.notes,
     source: b.source,
+    reminderSentAt: b.reminderSentAt?.toISOString() ?? null,
     customData: (b.customData ?? {}) as Record<string, unknown>,
     entity: { id: b.entity.id, name: b.entity.name, phone: b.entity.phone },
     deal: b.deal,
@@ -202,6 +203,8 @@ export const BookingService = {
       const customData = { ...((before.customData ?? {}) as Record<string, unknown>), ...input.customData };
       const after = await bookingRepository.update(tx, ctx.tenantId, id, {
         ...r, title: input.title, status: input.status, notes: input.notes || null, customData: toJson(customData),
+        // A moved booking gets a fresh client reminder for its new time.
+        ...(r.startsAt.getTime() !== before.startsAt.getTime() ? { reminderSentAt: null } : {}),
       });
       if (!after) throw new NotFoundError(ctx.terminology.booking.singular);
       await recordChange(tx, ctx, before, after, customData);

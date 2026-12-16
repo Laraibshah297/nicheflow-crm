@@ -517,6 +517,10 @@ model Booking {
   source          String?
   /// SHA-256 of the client's manage/cancel link token (public booking page only).
   manageTokenHash String?       @unique
+  /// AES-GCM copy of the manage token, so reminders can resend the same link.
+  manageTokenEnc  String?
+  /// When the client reminder went out (cleared when the booking moves). Claimed by the cron.
+  reminderSentAt  DateTime?
   assigneeId      String?
   notes           String?
   customData      Json          @default("{}")
@@ -531,6 +535,7 @@ model Booking {
   @@index([tenantId, startsAt])
   @@index([tenantId, assigneeId, startsAt])
   @@index([tenantId, entityId])
+  @@index([reminderSentAt, startsAt])
   @@map("bookings")
 }
 

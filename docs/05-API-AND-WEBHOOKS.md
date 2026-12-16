@@ -160,6 +160,8 @@ export const webhookEndpointSchema = z.object({
 | `bookingSlotsAction` | public | `(slug, { serviceId, date })` | free start times `"HH:MM"[]` in the workspace zone — 404 while the page is off; 300 per IP per hour |
 | `createPublicBookingAction` | public | `(slug, publicBookingSchema)`: `{ serviceId, date, time, name (2–80), email, phone? (required when the page says so), note? (≤1000), website (honeypot, must be empty) }` | `{ status: SCHEDULED\|CONFIRMED, service, when, email, confirmationNote, managePath }` — slot re-checked under the booking lock; 10 per IP per hour, 5 per email per workspace per day |
 | `cancelPublicBookingAction` | public (manage token) | `(token, { reason? (≤500) })` | `{ status: "CANCELLED" }` — only SCHEDULED/CONFIRMED bookings that have not started; 20 per IP per hour |
+| `confirmPublicBookingAction` | public (manage token) | token | `{ status: "CONFIRMED" }` — SCHEDULED → CONFIRMED before the start (already confirmed = no-op); emits `appointment.updated` (`source: "client"`); 20 per IP per hour |
+| `saveBookingRemindersAction` | ADMIN (`settings.general`) | `bookingRemindersSchema` `{ enabled, hoursBefore 1–168, note? ≤500 }` | void — `settings_change` audit (`BookingReminders`) |
 | `saveBookingPageAction` | ADMIN (`settings.general`) | `bookingPageSchema` (docs/02 §6g) | void — resources/members must belong to the workspace; `settings_change` audit |
 | `importDealsAction` | MANAGER (`records.import`) | `dealImportChunkSchema`: `{ pipelineKey, mapping (title, value, stage, owner, expected_close, record_name/email/phone, custom.<deal field>), rows[≤250][], firstRow, mode: skip\|update\|create, dateFormat, createRecords (default true), tag? (on new records), dryRun }` | `{ results, counts }` with `counts.newRecords` — no events, activities or notifications; one `import` audit row (resourceType `Deal`) per real chunk |
 | `updateNotificationPrefsAction` | STAFF | `(slug, { email?: { "<type>": boolean }, digest?: "daily"\|"weekly"\|"off" })` — unknown types rejected; parts left out are kept | `null` |
@@ -226,7 +228,7 @@ quotes awaiting a reply show the accept/decline form. `GET /forgot-password` and
 Session pages added in Phase 10: `/w/:slug/trash` (MANAGER+; `?type=entity|deal|booking`).
 Phase 11: `/w/:slug/pipeline/import?pipeline=<key>` (MANAGER+, deal CSV import).
 Phase 12: public `GET /book/:slug` (the booking page; 404 while off) and
-`GET /book/:slug/manage/:token` (`noindex`, `no-referrer`; 404 for an unknown token); session page
+`GET /book/:slug/manage/:token` (`noindex`, `no-referrer`; 404 for an unknown token) and, Phase 13, `GET /book/:slug/manage/:token/calendar.ics` (`text/calendar`, one VEVENT); session page
 `/w/:slug/settings/booking-page` (ADMIN+).
 
 Move semantics: same stage = reorder only (no activity/event). New stage = `STAGE_CHANGE` activity,
@@ -272,6 +274,7 @@ Not in v1 yet: DELETE endpoints, `/entities/lookup`, `/config` field definitions
 | `appointment.scheduled` | booking created (label follows terminology in `meta.terms`); from the public booking page with `source: "booking_page"` | `booking`, `entity`, `deal`, `assignee` |
 | `appointment.updated` | booking moved, edited or status changed (not to CANCELLED) | `booking`, `entity`, `deal`, `assignee`, `changes` |
 | `appointment.cancelled` | status → CANCELLED, or booking deleted (`reason: "deleted"`), or the client cancelled from the manage link (`reason: "client_cancelled"`, `note`, `source: "booking_page"`) | same as above |
+| `appointment.reminder_due` | cron, once per booking, when its client reminder is due (Settings → Booking page → Client reminders); sent whether or not the record has an email | `booking`, `entity`, `deal`, `assignee`, `reminder: { hoursBefore, emailed, manageUrl }` — webhooks only, not automations |
 | `task.due` | once per due date (re-armed when it changes): timed tasks 1 h before, all-day tasks at 09:00 workspace time; every-minute cron; webhooks only (no automations) | `task` (`dueAt`, `allDay`, …), `assignee`, `entity`, `deal` |
 | `invoice.paid` | invoice SENT/OVERDUE → PAID | `invoice` (decimal-string amounts, `lineItems`), `entity`, `deal` |
 | `quote.accepted` / `quote.declined` | a quote is accepted/declined by the client on its share page or by staff | `invoice`, `entity` (incl. `ownerId`), `deal`, `response`: `{ source: "client", name, note, at }` or `{ source: "staff" }` |

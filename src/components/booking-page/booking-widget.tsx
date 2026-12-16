@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, Check, Clock, Loader2 } from "lucide-react";
+import { CalendarCheck, CalendarPlus, Check, Clock, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { bookingSlotsAction, createPublicBookingAction } from "@/server/actions/public-booking.actions";
@@ -101,6 +101,9 @@ export function BookingWidget(props: { slug: string; services: WidgetService[]; 
           <Link href={booked.managePath} className="inline-flex items-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800" data-manage-link>
             View or cancel
           </Link>
+          <a href={`${booked.managePath}/calendar.ics`} className="inline-flex items-center gap-2 rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm font-medium hover:bg-neutral-50">
+            <CalendarPlus className="size-4" aria-hidden /> Add to calendar
+          </a>
         </div>
       </div>
     );

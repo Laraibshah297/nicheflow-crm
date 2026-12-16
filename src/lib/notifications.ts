@@ -27,7 +27,7 @@ export function notificationLabel(type: NotificationType, t: Terminology): strin
     case "booking.assigned":
       return `${A(lower("booking"))} is assigned to me`;
     case "booking.requested":
-      return `Someone books or cancels ${a(lower("booking"))} on the public booking page`;
+      return `A client books, confirms or cancels ${a(lower("booking"))} online`;
     case "quote.responded":
       return `A client accepts or declines ${a(lower("quote"))} on my ${t.entity.plural.toLowerCase()}`;
   }

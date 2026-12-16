@@ -174,6 +174,7 @@ export const DOMAIN_EVENTS = [
   "appointment.scheduled",
   "appointment.updated",
   "appointment.cancelled",
+  "appointment.reminder_due",
   "task.due",
   "invoice.paid",
   "quote.accepted",

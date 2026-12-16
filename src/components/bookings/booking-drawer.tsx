@@ -41,6 +41,7 @@ export function BookingDrawer({ mode }: { mode: BookingDrawerMode | null }) {
         <span className="flex flex-wrap items-center gap-1.5">
           <StatusBadge status={booking.status} />
           {booking.source === "booking_page" && <Badge variant="outline" data-booking-online title="Booked by the client on the public booking page">Booked online</Badge>}
+          {booking.reminderSentAt && <Badge variant="secondary" data-booking-reminded title={`Client reminder sent ${new Date(booking.reminderSentAt).toLocaleString()}`}>Reminder sent</Badge>}
         </span>
       ) : undefined}
     >

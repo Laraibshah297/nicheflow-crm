@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { CalendarPlus } from "lucide-react";
 import { CancelBooking } from "@/components/booking-page/cancel-booking";
+import { ConfirmBooking } from "@/components/booking-page/confirm-booking";
 import { PublicBookingService } from "@/server/services/public-booking.service";
 
 type Props = { params: Promise<{ slug: string; token: string }> };
@@ -46,6 +48,19 @@ export default async function ManageBookingPage({ params }: Props) {
             <dt className="text-neutral-500">Length</dt><dd>{b.durationMinutes} min</dd>
             <dt className="text-neutral-500">Name</dt><dd>{b.name}</dd>
           </dl>
+          {b.confirmable && (
+            <p className="mt-5 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">Please confirm you can make it, or cancel if you can&apos;t.</p>
+          )}
+          {(b.confirmable || b.upcoming) && (
+            <div className="mt-5 flex flex-wrap items-start gap-2">
+              {b.confirmable && <ConfirmBooking token={token} />}
+              {b.upcoming && (
+                <a href={`/book/${slug}/manage/${token}/calendar.ics`} className="inline-flex items-center gap-2 rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm font-medium hover:bg-neutral-50" data-manage-calendar>
+                  <CalendarPlus className="size-4" aria-hidden /> Add to calendar
+                </a>
+              )}
+            </div>
+          )}
           {b.cancellable ? (
             <CancelBooking token={token} noun={b.bookingNoun} />
           ) : b.status === "CANCELLED" && b.bookingPageOpen ? (

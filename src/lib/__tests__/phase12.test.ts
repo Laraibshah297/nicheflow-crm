@@ -67,7 +67,7 @@ describe("booking page config", () => {
 
   it("labels the new notification type", () => {
     expect(NOTIFICATION_TYPES).toContain("booking.requested");
-    expect(notificationLabel("booking.requested", NICHE_BLUEPRINTS.dental.terminology)).toBe("Someone books or cancels an appointment on the public booking page");
+    expect(notificationLabel("booking.requested", NICHE_BLUEPRINTS.dental.terminology)).toBe("A client books, confirms or cancels an appointment online");
   });
 });
 

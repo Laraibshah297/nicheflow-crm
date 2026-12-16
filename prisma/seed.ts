@@ -65,7 +65,8 @@ async function seedBookingPage(tenantId: string) {
       { id: "consultation", name: "Consultation", durationMinutes: 30, description: "Discuss implants, braces or whitening.", price: null, resource: "Chair 2", memberIds: [] },
     ],
   });
-  await prisma.tenant.update({ where: { id: tenantId }, data: { settings: { ...(t.settings as Record<string, unknown>), bookingPage: page } } });
+  const bookingReminders = { enabled: true, hoursBefore: 24, note: "Need to reschedule? Call us on 042-111-222." };
+  await prisma.tenant.update({ where: { id: tenantId }, data: { settings: { ...(t.settings as Record<string, unknown>), bookingPage: page, bookingReminders } } });
 }
 
 async function main() {

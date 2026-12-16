@@ -62,7 +62,7 @@ A `staff@nicheflow.dev` user is `STAFF` in `smile-dental` and `torque-garage` fo
 1. Set env vars; `DATABASE_URL` with pooling (`?pgbouncer=true&connection_limit=1`) and
    `DIRECT_URL` for migrations.
 2. Build command: `prisma migrate deploy && next build`.
-3. Vercel Cron: `* * * * *` → `/api/cron/webhooks` (queues `task.due`, then dispatches webhooks
+3. Vercel Cron: `* * * * *` → `/api/cron/webhooks` (queues `task.due` and client booking reminders, then dispatches webhooks
    and email), `0 3 * * *` → `/api/cron/daily` (overdue invoices, date-field automations,
    idempotency-key purge, 30-day hard delete of soft-deleted workspaces and records, email /
    notification / rate-limit housekeeping). The `task.due` sweep only fires within the
@@ -103,7 +103,8 @@ so in Settings.
 | Reset / quotes / Trash | Vitest + test DB | Reset token single use + expiry + rate limit, session version bump, system mail; client accept/decline (expired, invoices refused, automation task to the owner, notification, actor-less audit); Trash list, restore order, booking conflict on restore, purge (`tests/phase10.db.test.ts`) |
 | Deal import / digests | Vitest (+ test DB) | Mapping guesses and row parsing, stage matching, digest periods/windows/email (`src/lib/__tests__/phase11.test.ts`); import links by email, creates and reuses new records, in-file and existing duplicates, update moves stage, name ambiguity; digests once per period, 07:00–12:00 window, weekly on Mondays, empty ones claimed not sent, "email me one now" limit (`tests/phase11.db.test.ts`) |
 | Public booking page | Vitest (+ test DB) | Config schema and defaults, slot engine (hours, notice, horizon, resource/member/buffer conflicts, least-busy member, DST), client input (`src/lib/__tests__/phase12.test.ts`); 404 while off, save validation, booking writes record/booking/activity/audit/notification/email, taken slot refused, record reuse, auto-confirm, simultaneous bookings (one wins), honeypot and rate limits, manage + cancel once, no cancel after start (`tests/phase12.db.test.ts`) |
-| E2E | Playwright (`e2e/`) | Client books on the public page → staff notified + "Booked online" → client cancels from the emailed link; admin edits the page and turning it off 404s it; Deal CSV import into a chosen pipeline, digest preference + "Email me one now", Forgot → reset password (other session signed out), client accepts a quote from its share link, delete → Trash → restore, staff denied Trash, login, signup → onboarding, records + ⌘K + CSV export, CSV import, invoice email + public share link, assignment → bell, staff permissions, phone layout (no horizontal overflow) |
+| Booking reminders | Vitest (+ test DB) | Config, lead-time wording, .ics escaping/folding, reminder email (`src/lib/__tests__/phase13.test.ts`); which bookings are due (window, fresh, online inside window, cancelled, past, reminders off, staff-made inside window), once only, webhook without email, manage link reused, client confirm (idempotent) + calendar status, moving clears the reminder (`tests/phase13.db.test.ts`) |
+| E2E | Playwright (`e2e/`) | Cron sends a reminder → client confirms from it and downloads the .ics → staff see "Reminder sent"; admin changes the lead time; client books on the public page → staff notified + "Booked online" → client cancels from the emailed link; admin edits the page and turning it off 404s it; Deal CSV import into a chosen pipeline, digest preference + "Email me one now", Forgot → reset password (other session signed out), client accepts a quote from its share link, delete → Trash → restore, staff denied Trash, login, signup → onboarding, records + ⌘K + CSV export, CSV import, invoice email + public share link, assignment → bell, staff permissions, phone layout (no horizontal overflow) |
 
 **Running the e2e suite** (needs the seeded database and a production build):
 
@@ -148,5 +149,6 @@ before the suite.
 - [ ] Deal import: a CSV from another CRM into a non-default pipeline → stages and records match; re-import skips everything
 - [ ] Digests: the `/api/cron/digests` schedule runs; a member gets one at ~07:00 their workspace time and none on an empty day
 - [ ] Booking page: book from a phone on mobile data → confirmation email arrives with a working cancel link; the slot disappears; staff get the notification
+- [ ] Reminders: turn them on, create a booking for tomorrow for a record with your email → the reminder arrives ~24 h before; "I'll be there" confirms it; the .ics opens in Google/Apple Calendar at the right local time
 - [ ] Light and dark mode visually checked on dashboard, board, drawer
 - [ ] Docs in `/docs` updated for any schema/API/blueprint change
