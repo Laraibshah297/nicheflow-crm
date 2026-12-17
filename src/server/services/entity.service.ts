@@ -7,6 +7,7 @@ import { entityRepository } from "@/server/repositories/entity.repository";
 import { tenantRepository } from "@/server/repositories/tenant.repository";
 import { withTransaction, type Tx } from "@/server/repositories/transaction";
 import type { ServiceContext } from "@/types/context";
+import { PlanService } from "./plan.service";
 import { AuditService, diff } from "./audit.service";
 import { NotFoundError, ValidationError } from "./errors";
 import { ownerScope } from "./visibility";
@@ -120,6 +121,7 @@ export const EntityService = {
     const ownerId = input.ownerId || ctx.membershipId;
     return withTransaction(async (tx) => {
       await assertMember(tx, ctx, ownerId);
+      await PlanService.assertRoom(tx, ctx.tenantId, "records");
       const entity = await entityRepository.create(tx, ctx.tenantId, {
         kind: input.kind,
         name: input.name,

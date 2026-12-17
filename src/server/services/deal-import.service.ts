@@ -19,6 +19,7 @@ import { entityRepository } from "@/server/repositories/entity.repository";
 import { memberRepository } from "@/server/repositories/member.repository";
 import { pipelineRepository } from "@/server/repositories/pipeline.repository";
 import { withTransaction } from "@/server/repositories/transaction";
+import { PlanService } from "./plan.service";
 import type { ServiceContext } from "@/types/context";
 import { AuditService } from "./audit.service";
 import { NotFoundError, ValidationError } from "./errors";
@@ -144,6 +145,8 @@ export const DealImportService = {
 
         const results: ImportRowResult[] = [];
         let newRecordCount = 0;
+        const plan = await PlanService.room(tx, ctx.tenantId, "records");
+        let recordRoom = plan.room;
 
         for (const p of prepared) {
           if (p.errors.length || !p.stage) {
@@ -222,7 +225,14 @@ export const DealImportService = {
             continue;
           }
 
-          if (newRecord) newRecordCount++;
+          if (newRecord) {
+            if (recordRoom < 1) {
+              results.push({ row: p.row, status: "error", message: `Plan limit: ${plan.message}` });
+              continue;
+            }
+            recordRoom--;
+            newRecordCount++;
+          }
           if (input.dryRun) {
             results.push({ row: p.row, status: "ready" });
             continue;

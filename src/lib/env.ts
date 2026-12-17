@@ -52,6 +52,10 @@ export function checkEnv(env: Record<string, string | undefined>, production = e
     warnings.push("Set SUPPORT_EMAIL and LEGAL_COMPANY_NAME: the Terms, Privacy Policy and footer show placeholders until you do.");
   }
 
+  if (production && !(env.PLATFORM_ADMIN_EMAILS ?? "").trim()) {
+    warnings.push("PLATFORM_ADMIN_EMAILS is empty: nobody can open /admin to change a workspace's plan after a payment.");
+  }
+
   return { errors, warnings };
 }
 

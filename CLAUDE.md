@@ -253,7 +253,15 @@ src/
   TOTP two-factor (`src/lib/totp.ts`, encrypted secret, replay-safe `totpLastStep`, hashed
   `RecoveryCode`s; `authorize` throws `2fa_required`/`2fa_invalid`, two-step `LoginForm`),
   sign out everywhere, delete account (blocked while sole owner).
-- **Next:** plans and limits, booking import.
+- **Phase 17 (done):** Plans and limits with manual billing (docs/02 §6k). `Tenant.plan/planUntil/
+  planTrial/planNote`; `effectivePlan` (`src/lib/plan.ts`: past `planUntil` = Free). New workspaces
+  get a 14-day Pro trial. `PlanService.assertRoom` (tenant row lock, taken before the booking lock)
+  on invite/accept, record create, imports (per row), bookings (staff + public page); features
+  gate API keys/REST (403), webhook endpoints and `enqueueEvent`, and reminders (`plansWith`).
+  Settings → Plan & usage; operator console `/admin` (`PLATFORM_ADMIN_EMAILS`, verified, 2FA in
+  production, else 404) with audited `plan_change`; `plan.ending`/`plan.ended` emails from the daily
+  cron. Tests that move the clock past 14 days must put their tenant on a plan without an end date.
+- **Next:** booking import.
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`

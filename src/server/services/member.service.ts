@@ -8,6 +8,7 @@ import { memberRepository } from "@/server/repositories/member.repository";
 import { notificationRepository } from "@/server/repositories/notification.repository";
 import { withTransaction } from "@/server/repositories/transaction";
 import type { ServiceContext } from "@/types/context";
+import { PlanService } from "./plan.service";
 import { AuditService } from "./audit.service";
 import { NotFoundError, ValidationError } from "./errors";
 
@@ -61,6 +62,7 @@ export const MemberService = {
     const invitation = await withTransaction(async (tx) => {
       if (await memberRepository.findByEmail(tx, ctx.tenantId, input.email)) throw new ValidationError(`${input.email} is already a member.`);
       await memberRepository.deleteOpenInvitations(tx, ctx.tenantId, input.email);
+      await PlanService.assertRoom(tx, ctx.tenantId, "members", 1, now);
       const inv = await memberRepository.createInvitation(tx, ctx.tenantId, {
         email: input.email,
         role: input.role,
@@ -136,6 +138,7 @@ export const MemberService = {
       if (inv.email.toLowerCase() !== user.email.toLowerCase())
         throw new ForbiddenError(`This invitation is for ${inv.email}. Sign in with that email to accept it.`);
       const existing = await memberRepository.membershipOf(tx, inv.tenantId, user.id);
+      if (!existing) await PlanService.assertCanJoin(tx, inv.tenantId, now);
       const membership = existing ?? (await memberRepository.addMembership(tx, inv.tenantId, user.id, inv.role));
       await memberRepository.markAccepted(tx, inv.tenantId, inv.id, now);
       await auditRepository.record(tx, inv.tenantId, {

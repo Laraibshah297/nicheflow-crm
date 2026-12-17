@@ -1,4 +1,5 @@
 import { getBlueprint } from "@/config/niches";
+import { PlanService } from "./plan.service";
 import { slugify } from "@/lib/utils";
 import { tenantRepository } from "@/server/repositories/tenant.repository";
 import { withTransaction } from "@/server/repositories/transaction";
@@ -51,6 +52,7 @@ export const TenantService = {
             currency: input.currency ?? blueprint.defaultCurrency ?? "USD",
             timezone: input.timezone,
             country: input.country ?? null,
+            ...PlanService.trialFields(),
           },
           userId,
         );

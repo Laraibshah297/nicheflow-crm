@@ -1,3 +1,4 @@
+import { PlanService } from "./plan.service";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { Role } from "@/lib/rbac";
@@ -35,6 +36,7 @@ export const ApiKeyService = {
   /** Returns the secret once. Only its SHA-256 and a display prefix are stored. */
   async create(ctx: ServiceContext, raw: { name: string }) {
     const { name } = apiKeyNameSchema.parse(raw);
+    await PlanService.assertFeature(undefined, ctx.tenantId, "api");
     if ((await apiKeyRepository.countActive(ctx.tenantId)) >= MAX_API_KEYS) throw new ValidationError(`A workspace can have at most ${MAX_API_KEYS} active keys. Revoke one first.`);
     const key = `nf_live_${randomBytes(24).toString("base64url")}`;
     const row = await apiKeyRepository.create(ctx.tenantId, { name, prefix: key.slice(0, 12), keyHash: hashApiKey(key), membershipId: ctx.membershipId });

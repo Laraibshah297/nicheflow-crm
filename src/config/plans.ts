@@ -7,7 +7,7 @@
 export const PLAN_KEYS = ["free", "pro", "business"] as const;
 export type PlanKey = (typeof PLAN_KEYS)[number];
 
-export type PlanFeature = "api" | "webhooks" | "customNiche" | "bookingReminders" | "prioritySupport";
+export type PlanFeature = "api" | "webhooks" | "bookingReminders" | "prioritySupport";
 
 export type Plan = {
   key: PlanKey;
@@ -31,7 +31,7 @@ export const PLANS: Record<PlanKey, Plan> = {
     price: 0,
     tagline: "For a solo practice getting organised.",
     limits: { members: 2, records: 500, bookingsPerMonth: 100 },
-    features: { api: false, webhooks: false, customNiche: false, bookingReminders: false, prioritySupport: false },
+    features: { api: false, webhooks: false, bookingReminders: false, prioritySupport: false },
     highlights: ["2 team members", "500 records", "100 bookings a month", "Pipelines, tasks, quotes and invoices", "Online booking page", "CSV import and export"],
   },
   pro: {
@@ -40,8 +40,8 @@ export const PLANS: Record<PlanKey, Plan> = {
     price: 29,
     tagline: "For a growing team that lives in its CRM.",
     limits: { members: 10, records: 10_000, bookingsPerMonth: 2_000 },
-    features: { api: true, webhooks: true, customNiche: true, bookingReminders: true, prioritySupport: false },
-    highlights: ["10 team members", "10,000 records", "2,000 bookings a month", "Email booking reminders", "REST API and webhooks (n8n, Zapier)", "Custom niche builder"],
+    features: { api: true, webhooks: true, bookingReminders: true, prioritySupport: false },
+    highlights: ["10 team members", "10,000 records", "2,000 bookings a month", "Email booking reminders", "REST API and webhooks (n8n, Zapier)", "Everything in Free"],
   },
   business: {
     key: "business",
@@ -49,7 +49,7 @@ export const PLANS: Record<PlanKey, Plan> = {
     price: 79,
     tagline: "For multi-chair clinics, firms and busy shops.",
     limits: { members: 50, records: 100_000, bookingsPerMonth: 20_000 },
-    features: { api: true, webhooks: true, customNiche: true, bookingReminders: true, prioritySupport: true },
+    features: { api: true, webhooks: true, bookingReminders: true, prioritySupport: true },
     highlights: ["50 team members", "100,000 records", "20,000 bookings a month", "Everything in Pro", "Priority support", "Help moving your data in"],
   },
 };
@@ -57,6 +57,16 @@ export const PLANS: Record<PlanKey, Plan> = {
 export const planList = () => PLAN_KEYS.map((k) => PLANS[k]);
 export const isPlanKey = (v: unknown): v is PlanKey => typeof v === "string" && (PLAN_KEYS as readonly string[]).includes(v);
 
+export const FEATURE_LABELS: Record<PlanFeature, string> = {
+  api: "REST API",
+  webhooks: "Webhooks",
+  bookingReminders: "Email booking reminders",
+  prioritySupport: "Priority support",
+};
+
 export function formatPrice(amount: number, currency = PRICE_CURRENCY) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(amount);
 }
+
+/** Plan keys whose plan includes `feature` (for SQL filters; an expired plan still counts as Free). */
+export const plansWith = (feature: PlanFeature): PlanKey[] => PLAN_KEYS.filter((k) => PLANS[k].features[feature]);

@@ -25,6 +25,7 @@ import { memberRepository } from "@/server/repositories/member.repository";
 import { publicBookingRepository } from "@/server/repositories/public-booking.repository";
 import { settingsRepository } from "@/server/repositories/settings.repository";
 import { withTransaction, type Tx } from "@/server/repositories/transaction";
+import { PlanService } from "./plan.service";
 import { AuditService, diff } from "./audit.service";
 import { bookingPayload } from "./booking.service";
 import { NotFoundError, ValidationError } from "./errors";
@@ -150,6 +151,11 @@ export const PublicBookingService = {
     const token = newToken();
 
     const result = await withTransaction(async (tx) => {
+      // Tenant row lock first, then the booking lock: the same order as BookingService.create.
+      // The workspace's monthly allowance is its business, not the client's: say only "contact us".
+      if ((await PlanService.room(tx, tenant.id, "bookingsPerMonth", now)).room < 1) {
+        throw new ValidationError(`Online booking is unavailable right now. Please contact ${tenant.name} directly.`);
+      }
       await bookingRepository.lock(tx, tenant.id);
       const { service, slots } = await slotsFor(tenant.id, page, input.serviceId, input.date, zone, now, tx);
       const slot = slots.find((s) => s.time === input.time);

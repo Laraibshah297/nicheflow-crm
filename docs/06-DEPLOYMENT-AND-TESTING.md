@@ -20,6 +20,7 @@
 | `TRUSTED_PROXY_HOPS` | prod | Proxies in front of the app that append to `X-Forwarded-For` (default `1`). The client IP for rate limits is that many entries from the right; `0` = no proxy, forwarding headers ignored |
 | `LEGAL_COMPANY_NAME` / `SUPPORT_EMAIL` | prod | Shown in the footer, pricing, Terms and Privacy Policy (`src/config/site.ts`). Placeholders until set (start-up warning) |
 | `LEGAL_ADDRESS` / `LEGAL_JURISDICTION` / `LEGAL_UPDATED` | optional | Postal address, governing law and "last updated" date on the legal pages |
+| `PLATFORM_ADMIN_EMAILS` | prod | Comma-separated emails that may open the operator console `/admin` and set workspace plans (manual billing). The accounts must have a verified email and, in production, two-factor on. Empty = nobody (start-up warning) |
 | `LOG_LEVEL` | optional | `debug` / `info` (production default) / `warn` / `error`. Production logs are one JSON object per line |
 | `APP_VERSION` | optional | Shown by `/api/health`; the Dockerfile takes it as a build arg |
 | `SKIP_ENV_CHECK` | emergency | `1` lets a production server start despite configuration errors. Don't leave it on |
@@ -104,7 +105,8 @@ working while they run.
 then dispatches webhooks and email; `task.due` only fires on time if it really runs every
 minute. `/api/cron/daily`: overdue invoices, date-field automations, idempotency-key purge,
 30-day hard delete of soft-deleted workspaces and records, email / notification / rate-limit
-housekeeping (safe to run more than once a day: `AutomationRun` idempotency). `/api/cron/digests`:
+housekeeping, plan end reminders to owners (safe to run more than once a day: `AutomationRun`
+idempotency, `planNoticeKey`). `/api/cron/digests`:
 daily/weekly digests between 07:00 and 12:00 workspace time, once per member per period.
 
 **Health.** `GET /api/health` → `200 {"status":"ok"}`; `"degraded"` when email or webhooks have
@@ -203,9 +205,19 @@ before the suite.
 - [ ] Light and dark mode visually checked on dashboard, board, drawer
 - [ ] Terms and Privacy Policy reviewed by a lawyer for your jurisdiction; `LEGAL_*` and `SUPPORT_EMAIL` set; the policy still matches what the app does (cookies, retention, providers)
 - [ ] Account security: sign up → confirmation email arrives → banner disappears; turn on 2FA with a real authenticator app → sign out → sign in asks for the code; a recovery code works once
+- [ ] Plans: sign up a test workspace → Settings → Plan & usage shows the 14-day Pro trial; as the operator (`PLATFORM_ADMIN_EMAILS`, 2FA on) set it to Free at `/admin` → webhooks/API/reminder notices appear and a third member invite is refused; set Pro with a paid-until date → they work again
 - [ ] Production config: the server starts with no `config:` errors; warnings understood
 - [ ] `/api/health` is `ok` from outside; the uptime monitor alerts when the app is stopped
 - [ ] `curl -I https://app/login` shows the CSP and HSTS headers; `/robots.txt` and `/sitemap.xml` use the real domain
 - [ ] A restore from last night's backup works on a scratch database
 - [ ] `npm audit --omit=dev` reports no vulnerabilities
 - [ ] Docs in `/docs` updated for any schema/API/blueprint change
+
+## 6. Manual billing (until a payment provider is added)
+
+1. A customer clicks **Upgrade** in Settings → Plan & usage; you get an email naming the workspace slug.
+2. Send an invoice (your accounting tool) with bank-transfer details.
+3. When the money arrives, open `/admin`, search the slug, set **Pro** or **Business**, a paid-until
+   date (use "+1 month" / "+1 year") and the invoice number as the note. Save. It takes effect at once.
+4. Three days before the date the owners get a reminder email; after it the workspace works as Free
+   (nothing is deleted) until you renew it the same way.

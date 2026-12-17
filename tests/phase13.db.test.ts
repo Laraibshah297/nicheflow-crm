@@ -37,6 +37,8 @@ run("Phase 13 booking reminders (db)", () => {
     const mk = async (nicheKey: "dental" | "garage") => {
       const { tenant, membership } = await TenantService.createWorkspace(o.id, { name: `${nicheKey} ${suffix}`, nicheKey, demoData: false });
       tenants.push(tenant.id);
+      // The test clock is a year out, past the 14-day trial: put both on a plan with reminders.
+      await prisma.tenant.update({ where: { id: tenant.id }, data: { plan: "business", planTrial: false, planUntil: null } });
       return { tenantId: tenant.id, slug: tenant.slug, niche: nicheKey, terminology: tenant.terminology as ServiceContext["terminology"], membershipId: membership.id, role: "OWNER" as const, timezone: "UTC" };
     };
     owner = await mk("dental");

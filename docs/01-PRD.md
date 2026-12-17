@@ -147,9 +147,10 @@ not a certified EHR/EMR — clinical notes belong in the practice's clinical sys
   table, billing FAQ), `/terms`, `/privacy`. Header and footer on all of them; sign-up links to the
   legal pages, and the public booking form links to the Privacy Policy.
 - **Plans** (`src/config/plans.ts`, per workspace per month, USD): Free $0 (2 members, 500 records,
-  100 bookings/month), Pro $29 (10 / 10,000 / 2,000; reminders, API, webhooks, custom niche),
-  Business $79 (50 / 100,000 / 20,000; priority support). New workspaces get a 14-day Pro trial.
-  Billing is manual (invoice, bank transfer or card) until a payment provider is added.
+  100 bookings/month), Pro $29 (10 / 10,000 / 2,000; reminders, API, webhooks), Business $79
+  (50 / 100,000 / 20,000; priority support). Every plan has every niche setup and the custom niche
+  builder. New workspaces get a 14-day Pro trial. Billing is manual (invoice, bank transfer) until a
+  payment provider is added: the operator records payment at `/admin` (Phase 17, docs/02 §6k).
 - **Legal pages** are a starting point written to match the product (essential cookies only,
   30-day deletion, processors). They are not legal advice and must be reviewed before launch.
 - SEO: per-page metadata and canonical URLs, Open Graph/Twitter card (`opengraph-image.tsx`),

@@ -34,6 +34,6 @@ export default defineConfig({
         url: `${baseURL}/login`,
         reuseExistingServer: !CI,
         timeout: 120_000,
-        env: { AUTH_TRUST_HOST: "true" },
+        env: { AUTH_TRUST_HOST: "true", PLATFORM_ADMIN_EMAILS: process.env.PLATFORM_ADMIN_EMAILS ?? "owner@nicheflow.dev" },
       },
 });

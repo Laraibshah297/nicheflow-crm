@@ -229,6 +229,15 @@ model Tenant {
   currency        String    @default("USD")
   timezone        String    @default("UTC")
   country         String?
+  /// Plan key (src/config/plans.ts): free | pro | business. Billing is manual (docs/02 §6k).
+  plan            String    @default("free")
+  /// Paid (or trial) until; null = no end. After it the workspace behaves as Free.
+  planUntil       DateTime?
+  planTrial       Boolean   @default(false)
+  /// Operator's note (invoice number, payment reference). Never shown to customers.
+  planNote        String?
+  /// Claim key for plan emails ("ending:<date>" / "ended:<date>"), so each goes once.
+  planNoticeKey   String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
   deletedAt       DateTime?
@@ -255,6 +264,7 @@ model Tenant {
   emails            EmailMessage[]
   notifications     Notification[]
 
+  @@index([planUntil])
   @@map("tenants")
 }
 

@@ -95,6 +95,8 @@ async function main() {
       country: w.country,
       demoData: true,
     });
+    // Demo workspaces get every feature, with no end date.
+    await prisma.tenant.update({ where: { id: tenant.id }, data: { plan: "business", planTrial: false, planUntil: null, planNote: "Demo workspace" } });
     await addMember(tenant.id, nicheUser.id, "ADMIN");
     if (STAFF_IN.includes(w.slug)) await addMember(tenant.id, staff.id, "STAFF");
     if (w.slug === "smile-dental") await seedBookingPage(tenant.id);

@@ -14,6 +14,7 @@ import { pipelineRepository } from "@/server/repositories/pipeline.repository";
 import { tenantRepository } from "@/server/repositories/tenant.repository";
 import { withTransaction, type Tx } from "@/server/repositories/transaction";
 import type { ServiceContext } from "@/types/context";
+import { PlanService } from "./plan.service";
 import { AuditService, diff } from "./audit.service";
 import { NotFoundError, ValidationError } from "./errors";
 import { ownerScope } from "./visibility";
@@ -405,6 +406,7 @@ export const DealService = {
       let entity = phone ? await entityRepository.findByPhone(tx, ctx.tenantId, phone) : null;
       const reused = Boolean(entity);
       if (!entity) {
+        await PlanService.assertRoom(tx, ctx.tenantId, "records");
         entity = await entityRepository.create(tx, ctx.tenantId, {
           kind: "PERSON", name: input.name, phone: phone || null, ownerId: ctx.membershipId, source: "quick_add", customData: {},
         });

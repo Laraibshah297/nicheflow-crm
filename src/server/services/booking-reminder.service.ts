@@ -1,3 +1,4 @@
+import { plansWith } from "@/config/plans";
 import type { Prisma } from "@prisma/client";
 import { bookingRemindersSchema, leadTime, readBookingReminders, type BookingRemindersInput } from "@/lib/booking-reminders";
 import { decryptSecret, encryptSecret, newToken, sha256Hex } from "@/lib/crypto";
@@ -73,7 +74,7 @@ export const BookingReminderService = {
     let emailed = 0;
     for (let i = 0; i < 10; i++) {
       const n = await withTransaction(async (tx) => {
-        const claimed = await bookingReminderRepository.claimDue(tx, now, batch, opts.tenantIds);
+        const claimed = await bookingReminderRepository.claimDue(tx, now, batch, plansWith("bookingReminders"), opts.tenantIds);
         if (!claimed.length) return 0;
         const hours = new Map(claimed.map((c) => [c.id, Number(c.hours)]));
         for (const b of await bookingReminderRepository.loadMany(tx, claimed.map((c) => c.id))) {

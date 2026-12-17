@@ -21,7 +21,9 @@ const ts = (d: Date) => Prisma.sql`(${d.toISOString()}::timestamptz AT TIME ZONE
  * got their confirmation).
  */
 export const bookingReminderRepository = {
-  claimDue(tx: Tx, now: Date, limit: number, tenantIds?: string[]) {
+  /** `plans`: plan keys that include reminders; a plan past its end date counts as Free. */
+  claimDue(tx: Tx, now: Date, limit: number, plans: string[], tenantIds?: string[]) {
+    if (!plans.length) return Promise.resolve([]);
     const only = tenantIds ? Prisma.sql`AND b2."tenantId" IN (${Prisma.join(tenantIds)})` : Prisma.empty;
     return tx.$queryRaw<Array<{ id: string; tenantId: string; hours: number }>>`
       UPDATE bookings b SET "reminderSentAt" = ${ts(now)}
@@ -31,6 +33,7 @@ export const bookingReminderRepository = {
         WHERE b2."reminderSentAt" IS NULL AND b2."deletedAt" IS NULL AND tn2."deletedAt" IS NULL
           AND b2.status IN ('SCHEDULED', 'CONFIRMED')
           AND (tn2.settings->'bookingReminders'->>'enabled') = 'true'
+          AND tn2.plan IN (${Prisma.join(plans)}) AND (tn2."planUntil" IS NULL OR tn2."planUntil" > ${ts(now)})
           AND b2."startsAt" > ${ts(now)}
           AND b2."startsAt" <= ${ts(now)} + make_interval(hours => ${hoursSql("tn2")})
           AND b2."createdAt" <= ${ts(now)} - interval '15 minutes'

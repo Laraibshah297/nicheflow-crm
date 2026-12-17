@@ -13,6 +13,9 @@ export interface CreateTenantData {
   currency: string;
   timezone: string;
   country?: string | null;
+  plan?: string;
+  planTrial?: boolean;
+  planUntil?: Date | null;
 }
 
 export const tenantRepository = {

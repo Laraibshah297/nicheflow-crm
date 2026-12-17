@@ -1,3 +1,4 @@
+import { PlanService } from "./plan.service";
 import { decryptSecret, encryptSecret, newWebhookSecret } from "@/lib/crypto";
 import { addDaysIso, todayIn } from "@/lib/kpi";
 import { webhookEndpointInputSchema, type WebhookEndpointInput } from "@/lib/validation/settings";
@@ -96,6 +97,7 @@ export const WebhookService = {
     const input = webhookEndpointInputSchema.parse(raw);
     const url = checkWebhookUrl(input.url);
     const secret = newWebhookSecret();
+    await PlanService.assertFeature(undefined, ctx.tenantId, "webhooks");
     const endpoint = await withTransaction(async (tx) => {
       if ((await webhookRepository.countEndpoints(tx, ctx.tenantId)) >= MAX_ENDPOINTS) throw new ValidationError(`A workspace can have at most ${MAX_ENDPOINTS} webhook endpoints.`);
       const e = await webhookRepository.createEndpoint(tx, ctx.tenantId, { url, description: input.description ?? null, events: input.events, enabled: input.enabled, secretEnc: encryptSecret(secret) });

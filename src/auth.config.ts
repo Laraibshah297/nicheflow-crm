@@ -4,7 +4,7 @@ import type { NextAuthConfig } from "next-auth";
  * Edge-safe Auth.js config used by middleware. Must NOT import Prisma, bcrypt or anything Node-only.
  * Providers are added in `src/auth.ts`.
  */
-const PROTECTED = ["/app", "/onboarding", "/w/", "/print/", "/account"];
+const PROTECTED = ["/app", "/onboarding", "/w/", "/print/", "/account", "/admin"];
 
 export const authConfig = {
   pages: { signIn: "/login" },

@@ -1,3 +1,4 @@
+import { PlanService } from "@/server/services/plan.service";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { revalidateTag } from "next/cache";
@@ -81,6 +82,9 @@ export function apiRoute<P = Record<string, never>>(handler: Handler<P>) {
     const token = auth.match(/^Bearer\s+(\S+)$/i)?.[1];
     const ctx = await ApiKeyService.authenticate(token);
     if (!ctx) return problem(401, "Unauthorized", "Send a valid API key: Authorization: Bearer nf_live_…", {}, { "www-authenticate": 'Bearer realm="nicheflow"' });
+
+    const blocked = await PlanService.featureBlock(undefined, ctx.tenantId, "api");
+    if (blocked) return problem(403, "Forbidden", blocked);
 
     const rl = await rateLimit(ctx.apiKey.id);
     const rlHeaders = { "x-ratelimit-limit": String(RATE_LIMIT), "x-ratelimit-remaining": String(rl.remaining), "x-ratelimit-reset": String(rl.resetSec) };

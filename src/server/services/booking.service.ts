@@ -11,6 +11,7 @@ import { entityRepository } from "@/server/repositories/entity.repository";
 import { tenantRepository } from "@/server/repositories/tenant.repository";
 import { withTransaction, type Tx } from "@/server/repositories/transaction";
 import type { ServiceContext } from "@/types/context";
+import { PlanService } from "./plan.service";
 import { AuditService, diff } from "./audit.service";
 import { NotFoundError, ValidationError } from "./errors";
 import { ownerScope } from "./visibility";
@@ -171,6 +172,7 @@ export const BookingService = {
   async create(ctx: ServiceContext, raw: BookingInput) {
     const input = buildBookingFormSchema(await bookingDefs(ctx.tenantId)).parse(raw);
     return withTransaction(async (tx) => {
+      await PlanService.assertRoom(tx, ctx.tenantId, "bookingsPerMonth");
       const r = await resolve(tx, ctx, { ...input, dealId: input.dealId || undefined, assigneeId: input.assigneeId || ctx.membershipId, resource: input.resource || undefined });
       const b = await bookingRepository.create(tx, ctx.tenantId, {
         ...r,

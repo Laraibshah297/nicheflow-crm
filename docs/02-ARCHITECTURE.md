@@ -513,6 +513,44 @@ UTC times, escaped and folded lines, STATUS follows the booking). The drawer sho
   workspace (listed with links). Otherwise memberships cascade, owned records become unassigned
   (`SetNull`), an actor-less audit row is written in each workspace, and a goodbye email is queued.
 
+## 6k. Plans and limits (Phase 17)
+
+Plan per workspace: `Tenant.plan` (`free` | `pro` | `business`), `planUntil?` (end of the trial or
+paid period; null = no end), `planTrial`, `planNote` (operator's payment reference). Plans, prices,
+limits and features live in `src/config/plans.ts`; resolution is pure (`effectivePlan` in
+`src/lib/plan.ts`): **a plan past its `planUntil` behaves exactly like Free**. Nothing is ever
+deleted or hidden because of a plan; only *adding* is limited and paid features pause.
+
+- **Trial:** `TenantService.createWorkspace` starts every new workspace on Pro for `TRIAL_DAYS` (14).
+  Workspaces that existed before Phase 17 were moved to Business with no end date (migration).
+- **Limits** (`PlanService.assertRoom`/`room`, under a `SELECT … FOR UPDATE` on the tenant row so
+  parallel requests can't both take the last place; the row lock is always taken *before* the
+  booking advisory lock):
+  - members = memberships + open invitations (an invite reserves a seat). Checked on invite and
+    again on accept (the plan may have shrunk).
+  - records = live, non-sample entities. Checked on manual create (UI, REST, deal quick-add) and per
+    row in record and deal imports (dry run included: "Plan limit: …" row errors). Records the public
+    booking page creates are never blocked.
+  - bookings per calendar month (UTC), every booking created that month, cancelled or deleted
+    included. Checked on staff create and on the public page (the client sees only "Online booking
+    is unavailable right now. Please contact <workspace> directly.").
+  Errors are `PlanLimitError` (code `FORBIDDEN`), with a message that names the limit and the
+  "Plan & usage" page.
+- **Features:** `api` — new keys refused, REST answers 403 with the reason; `webhooks` — new
+  endpoints refused, `enqueueEvent` queues nothing (existing endpoints stay, nothing is replayed
+  later); `bookingReminders` — `claimDue` only picks tenants whose plan (not expired) includes them.
+  Settings pages show a notice (`PlanFeatureNotice`) above those forms.
+- **Settings → Plan & usage** (`/w/[slug]/settings/plan`, ADMIN+): plan, status, end date, usage
+  meters, features, "Upgrade" = mailto `SUPPORT_EMAIL` with the slug, link to `/pricing`.
+- **Operator console** `/admin` (`OperatorService`): only for emails in `PLATFORM_ADMIN_EMAILS` that
+  are verified, and in production with two-factor on; everyone else gets 404 (not linked anywhere,
+  `noindex`, disallowed in robots). Lists workspaces (search by name, slug or owner email), sets
+  plan / paid-until (UTC end of day) / trial / note. Each change writes an actor-less `plan_change`
+  audit row in the workspace with the operator's email and before/after.
+- **Emails** (`PlanService.runNotices`, from `/api/cron/daily`): owners get `plan.ending` 3 days
+  before `planUntil` and `plan.ended` after it (within 7 days), once per end date (claimed through
+  `Tenant.planNoticeKey`, reset whenever the operator changes the plan).
+
 ## 7. Auth
 
 Auth.js v5, JWT strategy (edge-friendly middleware), Prisma adapter for users/accounts.

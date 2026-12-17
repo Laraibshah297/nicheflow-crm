@@ -14,6 +14,7 @@ export const SETTINGS_TABS = [
   { href: "/automations", label: "Automations" },
   { href: "/booking-page", label: "Booking page" },
   { href: "/api", label: "API" },
+  { href: "/plan", label: "Plan & usage" },
 ] as const;
 
 export function SettingsNav({ slug }: { slug: string }) {

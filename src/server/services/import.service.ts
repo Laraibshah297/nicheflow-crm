@@ -17,6 +17,7 @@ import { configRepository } from "@/server/repositories/config.repository";
 import { entityRepository } from "@/server/repositories/entity.repository";
 import { memberRepository } from "@/server/repositories/member.repository";
 import { withTransaction } from "@/server/repositories/transaction";
+import { PlanService } from "./plan.service";
 import type { ServiceContext } from "@/types/context";
 import { AuditService } from "./audit.service";
 import { ValidationError } from "./errors";
@@ -92,6 +93,8 @@ export const ImportService = {
         }
         const seen = new Set<string>();
         const results: ImportRowResult[] = [];
+        const plan = await PlanService.room(tx, ctx.tenantId, "records");
+        let recordRoom = plan.room;
 
         for (const p of prepared) {
           if (p.errors.length || !p.core) {
@@ -134,6 +137,11 @@ export const ImportService = {
             results.push({ row: p.row, status: "updated", id: matchId });
             continue;
           }
+          if (recordRoom < 1) {
+            results.push({ row: p.row, status: "error", message: `Plan limit: ${plan.message}` });
+            continue;
+          }
+          recordRoom--;
           if (input.dryRun) {
             results.push({ row: p.row, status: "ready" });
             continue;

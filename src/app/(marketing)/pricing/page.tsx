@@ -25,7 +25,7 @@ const ROWS: { group: string; rows: Row[] }[] = [
   {
     group: "Included in every plan",
     rows: [
-      { label: "Ready-made industry setups", value: () => true },
+      { label: "Ready-made industry setups and the custom niche builder", value: () => true },
       { label: "Pipelines, tasks, quotes and invoices", value: () => true },
       { label: "Online booking page", value: () => true },
       { label: "CSV import and export, full data export", value: () => true },
@@ -38,7 +38,6 @@ const ROWS: { group: string; rows: Row[] }[] = [
       { label: "Email booking reminders", value: (p) => p.features.bookingReminders },
       { label: "Webhooks (n8n, Zapier, WhatsApp/SMS flows)", value: (p) => p.features.webhooks },
       { label: "REST API", value: (p) => p.features.api },
-      { label: "Custom niche builder", value: (p) => p.features.customNiche },
       { label: "Priority support", value: (p) => p.features.prioritySupport },
     ],
   },
