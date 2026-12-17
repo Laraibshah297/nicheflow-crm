@@ -5,7 +5,7 @@ import { appBaseUrl } from "@/lib/email";
 export const dynamic = "force-dynamic";
 
 /** Public pages only. Booking pages belong to customers and are linked from their own sites. */
-export const PUBLIC_PAGES = ["/", "/signup", "/login"] as const;
+export const PUBLIC_PAGES = ["/", "/pricing", "/signup", "/login", "/terms", "/privacy"] as const;
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const base = appBaseUrl();

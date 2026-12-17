@@ -242,7 +242,12 @@ src/
   `clientIp` trusts only `TRUSTED_PROXY_HOPS` entries of `X-Forwarded-For`. `Dockerfile`
   (runner + migrate targets), `docker-compose.prod.yml` (postgres, migrate, app, cron loop),
   `.env.production.example`, `vercel.json` crons. Runbook in docs/06 §3.
-- **Next:** marketing + legal pages, account security (verification, 2FA), plans and limits, booking import.
+- **Phase 15 (done):** Marketing site in `src/app/(marketing)` (dynamic, reads `siteConfig()` from
+  env: `LEGAL_COMPANY_NAME`, `SUPPORT_EMAIL`…): landing with `VocabularyDemo`, `/pricing`,
+  `/terms`, `/privacy` (`components/marketing/*`). Plans live in `src/config/plans.ts` (one source
+  for pricing and limits). Root `generateMetadata` (metadataBase from `appBaseUrl()`), OG image.
+  Keep the Privacy Policy in step with what the code does.
+- **Next:** account security (verification, 2FA), plans and limits, booking import.
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`

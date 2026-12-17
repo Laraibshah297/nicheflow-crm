@@ -18,6 +18,11 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
       </div>
       {googleEnabled && <GoogleButton callbackUrl={callbackUrl ?? "/onboarding"} />}
       <SignUpForm callbackUrl={callbackUrl} />
+      <p className="text-xs text-muted-foreground" data-signup-legal>
+        By creating an account you agree to our{" "}
+        <Link href="/terms" className="underline underline-offset-2 hover:text-foreground">Terms of Service</Link> and{" "}
+        <Link href="/privacy" className="underline underline-offset-2 hover:text-foreground">Privacy Policy</Link>.
+      </p>
       <p className="text-sm text-muted-foreground">
         Already have an account?{" "}
         <Link href={callbackUrl ? `/login?callbackUrl=${encodeURIComponent(callbackUrl)}` : "/login"} className="font-medium text-primary hover:underline">Sign in</Link>

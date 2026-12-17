@@ -224,7 +224,10 @@ export function BookingWidget(props: { slug: string; services: WidgetService[]; 
                 {props.autoConfirm ? `Book ${lower}` : `Request ${lower}`}
               </button>
             </div>
-            <p className="text-xs text-neutral-500">Your details go only to this business, to manage your {lower}.</p>
+            <p className="text-xs text-neutral-500">
+              Your details go only to this business, to manage your {lower}. The booking system is run by NicheFlow:{" "}
+              <a href="/privacy" target="_blank" rel="noopener" className="underline underline-offset-2">privacy policy</a>.
+            </p>
           </form>
         )}
       </section>

@@ -18,6 +18,8 @@
 | `EMAIL_TRANSPORT` | optional | `smtp` or `log`; defaults to `smtp` when `SMTP_URL` is set, else `log` (prints mail to the server log and marks it sent) |
 | `RATE_LIMIT_STORE` | optional | `memory` keeps rate-limit counters in process (single instance / tests); default is Postgres, shared by all instances |
 | `TRUSTED_PROXY_HOPS` | prod | Proxies in front of the app that append to `X-Forwarded-For` (default `1`). The client IP for rate limits is that many entries from the right; `0` = no proxy, forwarding headers ignored |
+| `LEGAL_COMPANY_NAME` / `SUPPORT_EMAIL` | prod | Shown in the footer, pricing, Terms and Privacy Policy (`src/config/site.ts`). Placeholders until set (start-up warning) |
+| `LEGAL_ADDRESS` / `LEGAL_JURISDICTION` / `LEGAL_UPDATED` | optional | Postal address, governing law and "last updated" date on the legal pages |
 | `LOG_LEVEL` | optional | `debug` / `info` (production default) / `warn` / `error`. Production logs are one JSON object per line |
 | `APP_VERSION` | optional | Shown by `/api/health`; the Dockerfile takes it as a build arg |
 | `SKIP_ENV_CHECK` | emergency | `1` lets a production server start despite configuration errors. Don't leave it on |
@@ -199,6 +201,7 @@ before the suite.
 - [ ] Booking page: book from a phone on mobile data → confirmation email arrives with a working cancel link; the slot disappears; staff get the notification
 - [ ] Reminders: turn them on, create a booking for tomorrow for a record with your email → the reminder arrives ~24 h before; "I'll be there" confirms it; the .ics opens in Google/Apple Calendar at the right local time
 - [ ] Light and dark mode visually checked on dashboard, board, drawer
+- [ ] Terms and Privacy Policy reviewed by a lawyer for your jurisdiction; `LEGAL_*` and `SUPPORT_EMAIL` set; the policy still matches what the app does (cookies, retention, providers)
 - [ ] Production config: the server starts with no `config:` errors; warnings understood
 - [ ] `/api/health` is `ok` from outside; the uptime monitor alerts when the app is stopped
 - [ ] `curl -I https://app/login` shows the CSP and HSTS headers; `/robots.txt` and `/sitemap.xml` use the real domain

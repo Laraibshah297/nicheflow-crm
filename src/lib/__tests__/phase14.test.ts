@@ -13,6 +13,8 @@ const good = {
   AUTH_URL: "https://app.example.com",
   SMTP_URL: "smtps://u:p@smtp.example.com:465",
   EMAIL_FROM: "NicheFlow <no-reply@example.com>",
+  SUPPORT_EMAIL: "help@example.com",
+  LEGAL_COMPANY_NAME: "Example Ltd",
 };
 
 describe("checkEnv", () => {

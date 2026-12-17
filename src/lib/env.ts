@@ -48,6 +48,10 @@ export function checkEnv(env: Record<string, string | undefined>, production = e
   if (production && env.RATE_LIMIT_STORE === "memory") warnings.push("RATE_LIMIT_STORE=memory keeps limits per process; remove it when running more than one instance.");
   if (Boolean(env.AUTH_GOOGLE_ID) !== Boolean(env.AUTH_GOOGLE_SECRET)) warnings.push("Google sign-in needs both AUTH_GOOGLE_ID and AUTH_GOOGLE_SECRET.");
 
+  if (production && (!env.SUPPORT_EMAIL || !env.LEGAL_COMPANY_NAME)) {
+    warnings.push("Set SUPPORT_EMAIL and LEGAL_COMPANY_NAME: the Terms, Privacy Policy and footer show placeholders until you do.");
+  }
+
   return { errors, warnings };
 }
 
