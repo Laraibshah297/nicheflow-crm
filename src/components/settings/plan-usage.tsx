@@ -1,8 +1,10 @@
-import { AlertTriangle, ArrowUpRight, Check, Mail, X } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Check, CreditCard, Mail, X } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { FEATURE_LABELS, formatPrice, PLANS, type PlanFeature } from "@/config/plans";
 import type { PlanStatus } from "@/lib/plan";
+import { isPaymentResult, PROVIDER_NAME, type PaymentProviderKey } from "@/lib/payments";
+import { PlanCheckout } from "./plan-checkout";
 import { cn } from "@/lib/utils";
 
 type Meter = { used: number; limit: number };
@@ -14,6 +16,28 @@ export type PlanUsageData = {
   daysLeft: number | null;
   features: Record<PlanFeature, boolean>;
   usage: { members: Meter & { invites: number }; records: Meter; bookingsPerMonth: Meter };
+};
+
+export type PlanPaymentRow = {
+  id: string;
+  createdAt: string;
+  plan: string | null;
+  months: number | null;
+  amount: string;
+  currency: string;
+  provider: PaymentProviderKey;
+  status: "PENDING" | "PAID" | "FAILED" | "EXPIRED";
+  note: string | null;
+};
+
+export type PlanBilling = { providers: PaymentProviderKey[]; canPay: boolean; noEndDate: boolean; history: PlanPaymentRow[]; result: string | null };
+
+const PAYMENT_STATUS: Record<PlanPaymentRow["status"], string> = { PENDING: "Pending", PAID: "Paid", FAILED: "Failed", EXPIRED: "Not completed" };
+const RESULT_BANNER: Record<string, { text: string; tone: string }> = {
+  paid: { text: "Payment received, thank you. Your plan is updated and a receipt is on its way to the owners.", tone: "border-primary/40 bg-accent text-accent-foreground" },
+  pending: { text: "We're confirming your payment with the provider. This page updates within a few minutes; you don't need to pay again.", tone: "border-amber-500/40 bg-amber-500/10" },
+  cancelled: { text: "Payment cancelled. Nothing was charged.", tone: "border-border bg-muted" },
+  failed: { text: "The payment didn't go through. Nothing was charged; try again or use another method.", tone: "border-destructive/40 bg-destructive/10 text-destructive" },
 };
 
 const STATUS_TEXT: Record<PlanStatus, string> = {
@@ -60,13 +84,16 @@ function UsageMeter({ label, m, hint }: { label: string; m: Meter; hint?: string
 }
 
 /** Settings → Plan & usage (docs/02 §6k). Upgrades are manual: the button emails support. */
-export function PlanUsage({ data, slug, supportEmail }: { data: PlanUsageData; slug: string; supportEmail: string }) {
+export function PlanUsage({ data, slug, supportEmail, billing }: { data: PlanUsageData; slug: string; supportEmail: string; billing?: PlanBilling }) {
+  const online = billing && billing.providers.length > 0 && !billing.noEndDate;
+  const banner = billing?.result && isPaymentResult(billing.result) ? RESULT_BANNER[billing.result] : null;
   const ended = data.status === "trial_ended" || data.status === "expired";
   const until = data.until ? new Date(data.until).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : null;
   const subject = encodeURIComponent(`Upgrade workspace ${slug}`);
   const body = encodeURIComponent(`Hi,\n\nI'd like to upgrade the workspace "${slug}" to: Pro / Business (delete one)\nBilling: monthly / yearly\nInvoice to (company name and address):\n\nThanks`);
   return (
     <div className="grid grid-cols-1 gap-6" data-plan-page>
+      {banner && <p role="status" className={cn("rounded-lg border px-4 py-3 text-sm", banner.tone)} data-payment-result={billing?.result}>{banner.text}</p>}
       <section className="grid gap-4 rounded-xl border bg-card p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="grid gap-1">
@@ -85,22 +112,35 @@ export function PlanUsage({ data, slug, supportEmail }: { data: PlanUsageData; s
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <a
-              href={`mailto:${supportEmail}?subject=${subject}&body=${body}`}
-              className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-              data-upgrade
-            >
-              <Mail className="size-4" aria-hidden /> {data.status === "active" ? "Change or renew" : "Upgrade"}
-            </a>
+            {online ? (
+              <a href="#checkout" className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90" data-upgrade>
+                <CreditCard className="size-4" aria-hidden /> {data.status === "active" ? "Renew or change" : "Upgrade"}
+              </a>
+            ) : (
+              <a
+                href={`mailto:${supportEmail}?subject=${subject}&body=${body}`}
+                className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                data-upgrade
+              >
+                <Mail className="size-4" aria-hidden /> {data.status === "active" ? "Change or renew" : "Upgrade"}
+              </a>
+            )}
             <Link href="/pricing" className="inline-flex h-9 items-center gap-1.5 rounded-md border px-4 text-sm hover:bg-accent">
               Compare plans <ArrowUpRight className="size-4" aria-hidden />
             </Link>
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          We bill by invoice (bank transfer) for now: write to {supportEmail} and we&apos;ll switch the plan on as soon as payment arrives. Pro is {formatPrice(PLANS.pro.price)} and Business {formatPrice(PLANS.business.price)} per workspace per month.
+          {online
+            ? <>Pay online below, or write to {supportEmail} to pay by invoice (bank transfer).</>
+            : <>We bill by invoice (bank transfer) for now: write to {supportEmail} and we&apos;ll switch the plan on as soon as payment arrives.</>}{" "}
+          Pro is {formatPrice(PLANS.pro.price)} and Business {formatPrice(PLANS.business.price)} per workspace per month.
         </p>
       </section>
+
+      {online && billing && (
+        <PlanCheckout slug={slug} providers={billing.providers} canPay={billing.canPay} current={{ plan: data.assignedName.toLowerCase(), active: data.status === "active" }} />
+      )}
 
       <section className="grid gap-5 rounded-xl border bg-card p-5 sm:p-6" aria-labelledby="usage-h">
         <h2 id="usage-h" className="font-display text-lg font-semibold">Usage</h2>
@@ -108,6 +148,33 @@ export function PlanUsage({ data, slug, supportEmail }: { data: PlanUsageData; s
         <UsageMeter label="Records" m={data.usage.records} hint="Sample data doesn't count." />
         <UsageMeter label="Bookings this month" m={data.usage.bookingsPerMonth} hint="Resets on the 1st (UTC). Online bookings count too." />
       </section>
+
+      {billing && billing.history.length > 0 && (
+        <section className="grid grid-cols-1 gap-3 rounded-xl border bg-card p-5 sm:p-6" aria-labelledby="payments-h" data-plan-payments>
+          <h2 id="payments-h" className="font-display text-lg font-semibold">Payments</h2>
+          <div className="relative overflow-x-auto">
+            <table className="w-full min-w-[520px] text-sm">
+              <thead className="text-left text-xs text-muted-foreground">
+                <tr><th scope="col" className="py-2 pr-3 font-medium">Date</th><th scope="col" className="py-2 pr-3 font-medium">Plan</th><th scope="col" className="py-2 pr-3 font-medium">Amount</th><th scope="col" className="py-2 pr-3 font-medium">Via</th><th scope="col" className="py-2 font-medium">Status</th></tr>
+              </thead>
+              <tbody>
+                {billing.history.map((p) => (
+                  <tr key={p.id} className="border-t align-top" data-payment-row={p.status}>
+                    <td className="py-2 pr-3 whitespace-nowrap">{new Date(p.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</td>
+                    <td className="py-2 pr-3">{p.plan === "business" ? "Business" : "Pro"} · {p.months === 12 ? "12 months" : `${p.months ?? 1} month${p.months === 1 ? "" : "s"}`}</td>
+                    <td className="py-2 pr-3 tabular-nums">{formatPrice(Number(p.amount), p.currency)}</td>
+                    <td className="py-2 pr-3">{PROVIDER_NAME[p.provider]}</td>
+                    <td className="py-2">
+                      <span className={cn(p.status === "PAID" ? "font-medium" : "text-muted-foreground")}>{PAYMENT_STATUS[p.status]}</span>
+                      {p.note && <span className="block text-xs text-muted-foreground">{p.note}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section className="grid gap-3 rounded-xl border bg-card p-5 sm:p-6" aria-labelledby="features-h">
         <h2 id="features-h" className="font-display text-lg font-semibold">Included features</h2>

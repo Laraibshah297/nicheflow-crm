@@ -21,6 +21,8 @@
 | `LEGAL_COMPANY_NAME` / `SUPPORT_EMAIL` | prod | Shown in the footer, pricing, Terms and Privacy Policy (`src/config/site.ts`). Placeholders until set (start-up warning) |
 | `LEGAL_ADDRESS` / `LEGAL_JURISDICTION` / `LEGAL_UPDATED` | optional | Postal address, governing law and "last updated" date on the legal pages |
 | `PLATFORM_ADMIN_EMAILS` | prod | Comma-separated emails that may open the operator console `/admin` and set workspace plans (manual billing). The accounts must have a verified email and, in production, two-factor on. Empty = nobody (start-up warning) |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | optional | Platform Stripe account for **plan** payments (Settings → Plan & usage). Webhook endpoint: `https://<app>/api/payments/stripe/webhook`, event `checkout.session.completed`. Workspaces' invoice payments use their own keys (Settings → Payments) |
+| `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` / `PAYPAL_MODE` | optional | Platform PayPal REST app for plan payments; `PAYPAL_MODE` = `sandbox` (default) or `live` |
 | `LOG_LEVEL` | optional | `debug` / `info` (production default) / `warn` / `error`. Production logs are one JSON object per line |
 | `APP_VERSION` | optional | Shown by `/api/health`; the Dockerfile takes it as a build arg |
 | `SKIP_ENV_CHECK` | emergency | `1` lets a production server start despite configuration errors. Don't leave it on |
@@ -208,6 +210,7 @@ before the suite.
 - [ ] Account security: sign up → confirmation email arrives → banner disappears; turn on 2FA with a real authenticator app → sign out → sign in asks for the code; a recovery code works once
 - [ ] Booking import: export appointments from your old system → import with the right date format → spot-check times in the week view (workspace time zone); re-import skips everything
 - [ ] Plans: sign up a test workspace → Settings → Plan & usage shows the 14-day Pro trial; as the operator (`PLATFORM_ADMIN_EMAILS`, 2FA on) set it to Free at `/admin` → webhooks/API/reminder notices appear and a third member invite is refused; set Pro with a paid-until date → they work again
+- [ ] Payments: with test keys, pay a Pro month from Settings → Plan & usage (Stripe test card 4242…) → plan end date moves; connect test keys in a workspace's Settings → Payments, pay a shared invoice → it turns Paid and the owner is notified
 - [ ] Production config: the server starts with no `config:` errors; warnings understood
 - [ ] `/api/health` is `ok` from outside; the uptime monitor alerts when the app is stopped
 - [ ] `curl -I https://app/login` shows the CSP and HSTS headers; `/robots.txt` and `/sitemap.xml` use the real domain
@@ -215,7 +218,17 @@ before the suite.
 - [ ] `npm audit --omit=dev` reports no vulnerabilities
 - [ ] Docs in `/docs` updated for any schema/API/blueprint change
 
-## 6. Manual billing (until a payment provider is added)
+## 6. Billing
+
+**Online (Phase 19).** Set the Stripe and/or PayPal platform variables above. In the Stripe
+dashboard add a webhook to `https://<app>/api/payments/stripe/webhook` for
+`checkout.session.completed` and put its signing secret in `STRIPE_WEBHOOK_SECRET`. Owners then pay
+for 1 or 12 months in Settings → Plan & usage; the plan is extended at once (no auto-renew; the
+`plan.ending` email reminds them). Payments that never come back are re-checked by the
+every-minute cron for 48 h. A workspace that wants its clients to pay invoices online connects its
+own keys in Settings → Payments (and, for Stripe, may add the per-workspace webhook URL shown there).
+
+**Manual** (bank transfer, or no provider configured):
 
 1. A customer clicks **Upgrade** in Settings → Plan & usage; you get an email naming the workspace slug.
 2. Send an invoice (your accounting tool) with bank-transfer details.

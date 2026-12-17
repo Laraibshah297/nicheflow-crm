@@ -267,6 +267,13 @@ src/
   record + start, double-booking check for future active rows only, `source = "import"`; imported
   history doesn't use the monthly booking allowance). Record and deal imports now match name-only
   rows by name even when other rows have an email or phone.
+- **Phase 19 (done):** Stripe and PayPal payments (docs/02 §6m). `Payment` model, hosted checkouts
+  via `fetch` (`src/server/payments/gateways.ts`; tests override `gateways.make`). Plan payments from
+  Settings → Plan & usage (OWNER, platform env keys, 1 or 12 months, no auto-renew, `extendPlanUntil`);
+  invoice payments on the share page with the workspace's own keys (Settings → Payments,
+  `settings.payments` = ADMIN, `Tenant.paymentConfig` encrypted). The provider is the source of
+  truth: return URL, Stripe webhooks and the cron call `PaymentService.confirm`, applied once via
+  `claimPaid`. `node:crypto` code stays in `src/server/payments/*` (never in `src/lib/payments.ts`).
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`

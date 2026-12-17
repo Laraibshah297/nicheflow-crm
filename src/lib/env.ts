@@ -56,6 +56,11 @@ export function checkEnv(env: Record<string, string | undefined>, production = e
     warnings.push("PLATFORM_ADMIN_EMAILS is empty: nobody can open /admin to change a workspace's plan after a payment.");
   }
 
+  if (Boolean(env.PAYPAL_CLIENT_ID) !== Boolean(env.PAYPAL_CLIENT_SECRET)) warnings.push("PayPal plan payments need both PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET.");
+  if (production && env.PAYPAL_CLIENT_ID && env.PAYPAL_MODE !== "live") warnings.push("PAYPAL_MODE is not \"live\": plan payments go to the PayPal sandbox.");
+  if (env.STRIPE_SECRET_KEY && !/^(sk|rk)_(test|live)_/.test(env.STRIPE_SECRET_KEY)) warnings.push("STRIPE_SECRET_KEY doesn't look like a Stripe secret key (sk_live_… or rk_live_…).");
+  if (production && env.STRIPE_SECRET_KEY?.startsWith("sk_test_")) warnings.push("STRIPE_SECRET_KEY is a test key: plan payments won't charge real cards.");
+  if (env.STRIPE_SECRET_KEY && !env.STRIPE_WEBHOOK_SECRET) warnings.push("Set STRIPE_WEBHOOK_SECRET (endpoint /api/payments/stripe/webhook) so plan payments are confirmed even if the payer closes the tab.");
   return { errors, warnings };
 }
 

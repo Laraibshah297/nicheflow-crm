@@ -577,6 +577,40 @@ same `ImportWizard` (`kind="booking"`), chunking and dry run: `importBookingsAct
 - One `import` audit row per real chunk; no events, activities, notifications or client emails.
   Imported future bookings do get client reminders when reminders are on.
 
+## 6m. Online payments: Stripe and PayPal (Phase 19)
+
+Two uses, one `Payment` table and one `PaymentService`:
+
+- **Plan payments** (platform account, keys in env: `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET`,
+  `PAYPAL_CLIENT_ID` + `PAYPAL_CLIENT_SECRET` + `PAYPAL_MODE`). Settings → Plan & usage shows
+  "Pay online" (OWNER only, `workspace.billing`) for Pro/Business, 1 month or 12 months (12 = 10 ×
+  monthly, `YEAR_MONTHS_CHARGED`). Prepaid, **no auto-renew**. On success `extendPlanUntil`
+  extends from the current end for the same paid plan; a trial, another plan or a lapsed plan starts
+  today. Writes `planNote` "Paid online · Stripe · <ref>", a `plan_change` audit row and a
+  `plan.paid` receipt email to the owners. Only providers with platform keys are offered.
+- **Invoice payments** (each workspace's own account): Settings → Payments (`settings.payments` =
+  ADMIN). Stripe secret/restricted key (+ optional webhook signing secret, endpoint
+  `/api/payments/stripe/webhook/<tenantId>`), PayPal client id/secret + live/sandbox. New keys are
+  pinged before saving; stored AES-GCM-encrypted in `Tenant.paymentConfig` (never exported; a blank
+  secret keeps the saved one). The share page `/share/invoices/<token>` shows "Pay by card" /
+  "Pay with PayPal" for DRAFT/SENT/OVERDUE invoices. PayPal is hidden for currencies it doesn't
+  accept (`PAYPAL_CURRENCIES`, e.g. PKR). Public start is rate-limited (20/h per IP).
+- **Flow:** hosted checkout only (Stripe Checkout Session `mode=payment`, PayPal Orders v2
+  `intent=CAPTURE`), plain `fetch`, no SDKs (`src/server/payments/gateways.ts`). A `Payment` row is
+  created PENDING first; its id is the idempotency key and the return URL
+  (`/api/payments/return/<id>`). **The provider is the source of truth:** the return URL, Stripe
+  webhooks (signature checked, 5 min tolerance) and the cron only call `PaymentService.confirm`,
+  which asks the provider (PayPal: captures an APPROVED order) and applies the result once
+  (`claimPaid`: PENDING/FAILED/EXPIRED → PAID in the transaction). Amount and currency must match
+  in minor units (`toMinor`, zero- and three-decimal currencies handled).
+- **Applying an invoice payment:** status PAID + `paidAt`, SYSTEM activity "<client> paid online via
+  Stripe · amount", actor-less audit, `invoice.paid` event with a `payment` field, `invoice.paid`
+  notification to the owner. If the invoice changed (total differs), is no longer payable or was
+  already paid, the money is recorded but the invoice is not touched: a note on the payment and a
+  "Payment needs attention" notification instead.
+- **Cancel** on the provider page marks the payment EXPIRED. `/api/cron/webhooks` runs
+  `PaymentService.reconcile()`: re-checks PENDING payments younger than 48 h, expires older ones.
+
 ## 7. Auth
 
 Auth.js v5, JWT strategy (edge-friendly middleware), Prisma adapter for users/accounts.

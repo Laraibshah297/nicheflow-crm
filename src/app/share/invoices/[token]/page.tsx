@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { InvoiceDocument } from "@/components/invoices/invoice-document";
+import { InvoicePay } from "@/components/invoices/invoice-pay";
 import { PrintButton } from "@/components/invoices/print-button";
 import { QuoteResponse } from "@/components/invoices/quote-response";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
+import { isPaymentResult, type PaymentResult } from "@/lib/payments";
 import { InvoiceService } from "@/server/services/invoice.service";
 
-type Props = { params: Promise<{ token: string }> };
+type Props = { params: Promise<{ token: string }>; searchParams?: Promise<{ payment?: string }> };
 
 const load = cache((token: string) => InvoiceService.publicView(token));
 
@@ -26,10 +28,18 @@ export const dynamic = "force-dynamic";
  * Public, unauthenticated view of one quote/invoice (docs/02 §6c). The 256-bit token in the URL is
  * the only credential; nothing else in the workspace is reachable from here.
  */
-export default async function SharedInvoicePage({ params }: Props) {
+const RESULT_TEXT: Record<Exclude<PaymentResult, "paid">, { tone: string; text: string }> = {
+  pending: { tone: "border-amber-300 bg-amber-50 text-amber-900", text: "We're confirming your payment with the provider. This page will show Paid as soon as it's through; you don't need to pay again." },
+  cancelled: { tone: "border-neutral-300 bg-white text-neutral-700", text: "Payment cancelled. Nothing was charged; you can try again below." },
+  failed: { tone: "border-red-300 bg-red-50 text-red-800", text: "The payment didn't go through. Nothing was charged; you can try again below." },
+};
+
+export default async function SharedInvoicePage({ params, searchParams }: Props) {
   const { token } = await params;
   const doc = await load(token);
   if (!doc) notFound();
+  const rawResult = (await searchParams)?.payment;
+  const result = isPaymentResult(rawResult) && rawResult !== "paid" && doc.invoice.status !== "PAID" ? RESULT_TEXT[rawResult] : null;
   const { invoice: inv } = doc;
   const zone = doc.workspace.timezone;
   const lower = doc.title.toLowerCase();
@@ -60,7 +70,21 @@ export default async function SharedInvoicePage({ params }: Props) {
           </p>
         )}
         {inv.status === "PAID" && (
-          <p role="status" className="mb-4 rounded-md border border-lime-300 bg-lime-50 px-4 py-3 text-sm text-lime-900 print:hidden">Paid — thank you.</p>
+          <p role="status" className="mb-4 rounded-md border border-lime-300 bg-lime-50 px-4 py-3 text-sm text-lime-900 print:hidden" data-invoice-paid>
+            Paid — thank you.{inv.paidAt && <span className="block text-xs opacity-80">{formatDate(inv.paidAt, { timezone: zone }, true)}</span>}
+          </p>
+        )}
+        {result && (
+          <p role="status" className={`mb-4 rounded-md border px-4 py-3 text-sm print:hidden ${result.tone}`} data-payment-result={rawResult}>{result.text}</p>
+        )}
+        {doc.payWith.length > 0 && (
+          <InvoicePay
+            token={token}
+            providers={doc.payWith}
+            title={doc.title}
+            workspace={doc.workspace.name}
+            amount={formatMoney(inv.total, { currency: inv.currency, timezone: zone }, 2)}
+          />
         )}
         {doc.canRespond && <QuoteResponse token={token} title={doc.title} validUntil={calendar(inv.dueAt)} />}
         <div className="mb-4 flex justify-end print:hidden">

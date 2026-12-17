@@ -6,6 +6,8 @@ import { addDaysIso, todayIn } from "@/lib/time";
 import { allDayInstant } from "@/lib/tasks";
 import { invoiceInputSchema, invoiceStatusSchema, quoteResponseSchema, sendInvoiceSchema, type InvoiceInput, type SendInvoiceInput } from "@/lib/validation/invoices";
 import { decryptSecret, encryptSecret, newToken, sha256Hex } from "@/lib/crypto";
+import { tenantProviders } from "@/server/payments/config";
+import { providerSupports } from "@/lib/payments";
 import { appLink, renderEmail } from "@/lib/email";
 import type { NicheKey, Terminology } from "@/types/blueprint";
 import { memberRepository } from "@/server/repositories/member.repository";
@@ -15,6 +17,7 @@ import { activityRepository } from "@/server/repositories/activity.repository";
 import { dealRepository } from "@/server/repositories/deal.repository";
 import { entityRepository } from "@/server/repositories/entity.repository";
 import { invoiceRepository, type InvoiceRow } from "@/server/repositories/invoice.repository";
+import { paymentRepository } from "@/server/repositories/payment.repository";
 import { withTransaction, type Tx } from "@/server/repositories/transaction";
 import type { ServiceContext } from "@/types/context";
 import { AuditService, diff } from "./audit.service";
@@ -83,7 +86,7 @@ export function invoicePayload(i: InvoiceRow) {
 }
 
 export const sharePath = (token: string) => `/share/invoices/${token}`;
-const SHARE_TOKEN_RE = /^[A-Za-z0-9_-]{20,100}$/;
+export const SHARE_TOKEN_RE = /^[A-Za-z0-9_-]{20,100}$/;
 
 /** A quote's "valid until" is an all-day date; it lapses after that day ends in the workspace zone. */
 export function quoteExpired(dueAt: Date | null, zone: string, now = new Date()) {
@@ -110,7 +113,7 @@ async function ensureShareToken(tx: Tx, ctx: ServiceContext, i: InvoiceRow): Pro
 
 const longDate = (d: Date | null) => (d ? new Intl.DateTimeFormat("en", { timeZone: "UTC", dateStyle: "long" }).format(d) : null);
 
-function invoiceEmail(i: InvoiceRow, title: string, workspace: string, sender: string, message: string | undefined, url: string, zone: string) {
+function invoiceEmail(i: InvoiceRow, title: string, workspace: string, sender: string, message: string | undefined, url: string, zone: string, payOnline: boolean) {
   const money = (n: number) => formatMoney(n, { currency: i.currency, timezone: zone }, 2);
   const facts: Array<[string, string]> = [["Total", money(Number(i.total))]];
   const due = longDate(i.dueAt);
@@ -119,7 +122,11 @@ function invoiceEmail(i: InvoiceRow, title: string, workspace: string, sender: s
   return renderEmail(`${title} ${i.number} from ${workspace}`, {
     eyebrow: workspace,
     heading: `${title} ${i.number}`,
-    paragraphs: [`Hi ${i.entity.name},`, ...(message ? [message] : [`${sender} sent you ${title.toLowerCase()} ${i.number}.`])],
+    paragraphs: [
+      `Hi ${i.entity.name},`,
+      ...(message ? [message] : [`${sender} sent you ${title.toLowerCase()} ${i.number}.`]),
+      ...(payOnline ? [`You can pay it online from the link below.`] : []),
+    ],
     facts,
     table: {
       head: ["Description", "Qty", "Amount"],
@@ -130,7 +137,7 @@ function invoiceEmail(i: InvoiceRow, title: string, workspace: string, sender: s
         ["Total", "", money(Number(i.total))],
       ],
     },
-    cta: { label: i.kind === "QUOTE" ? `View and accept ${title.toLowerCase()}` : `View ${title.toLowerCase()}`, url },
+    cta: { label: i.kind === "QUOTE" ? `View and accept ${title.toLowerCase()}` : payOnline ? `View and pay ${title.toLowerCase()}` : `View ${title.toLowerCase()}`, url },
     footer: `Reply to this email to reach ${sender} at ${workspace}.`,
   });
 }
@@ -324,7 +331,9 @@ export const InvoiceService = {
       const after = await invoiceRepository.update(tx, ctx.tenantId, before.id, { sentAt: now, ...(before.status === "DRAFT" ? { status: "SENT" } : {}) }, before.status);
       if (!after) throw new ValidationError("This document changed meanwhile. Reload and try again.");
 
-      const content = invoiceEmail(after, title, sender.tenant.name, sender.user.name ?? sender.user.email, input.message || undefined, appLink(sharePath(token)), tz(ctx));
+      const payOnline = after.kind === "INVOICE" && ["SENT", "OVERDUE"].includes(after.status) && Number(after.total) > 0
+        && tenantProviders((await paymentRepository.paymentConfig(ctx.tenantId))?.paymentConfig).some((p) => providerSupports(p, after.currency));
+      const content = invoiceEmail(after, title, sender.tenant.name, sender.user.name ?? sender.user.email, input.message || undefined, appLink(sharePath(token)), tz(ctx), payOnline);
       await emailRepository.enqueue(tx, ctx.tenantId, { kind: "invoice.sent", to, replyTo: sender.user.email, ...content });
       await activityRepository.create(tx, ctx.tenantId, {
         type: "EMAIL", entityId: after.entityId, dealId: after.dealId, authorId: ctx.membershipId,
@@ -352,6 +361,8 @@ export const InvoiceService = {
       /** The client can accept/decline here (open quote, still valid). */
       canRespond: i.kind === "QUOTE" && QUOTE_RESPONDABLE.includes(i.status) && !quoteExpired(i.dueAt, i.tenant.timezone, now),
       expired: i.kind === "QUOTE" && QUOTE_RESPONDABLE.includes(i.status) && quoteExpired(i.dueAt, i.tenant.timezone, now),
+      /** Online payment buttons (docs/02 §6m): open invoices of workspaces that connected Stripe/PayPal. */
+      payWith: i.kind === "INVOICE" && ["DRAFT", "SENT", "OVERDUE"].includes(i.status) && Number(i.total) > 0 ? tenantProviders(i.tenant.paymentConfig).filter((p) => providerSupports(p, i.currency)) : [],
     };
   },
 

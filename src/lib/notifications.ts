@@ -5,7 +5,7 @@ import type { Terminology } from "@/types/blueprint";
  * Notification types (docs/02 §6c). In-app notifications are always created; email is per-member
  * opt-out, stored in `Membership.notificationPrefs` as `{ email: { [type]: boolean } }`.
  */
-export const NOTIFICATION_TYPES = ["task.assigned", "task.due", "entity.assigned", "deal.assigned", "booking.assigned", "booking.requested", "quote.responded"] as const;
+export const NOTIFICATION_TYPES = ["task.assigned", "task.due", "entity.assigned", "deal.assigned", "booking.assigned", "booking.requested", "quote.responded", "invoice.paid"] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export const isNotificationType = (v: string): v is NotificationType => (NOTIFICATION_TYPES as readonly string[]).includes(v);
@@ -30,6 +30,8 @@ export function notificationLabel(type: NotificationType, t: Terminology): strin
       return `A client books, confirms or cancels ${a(lower("booking"))} online`;
     case "quote.responded":
       return `A client accepts or declines ${a(lower("quote"))} on my ${t.entity.plural.toLowerCase()}`;
+    case "invoice.paid":
+      return `A client pays ${a(lower("invoice"))} online on my ${t.entity.plural.toLowerCase()}`;
   }
 }
 

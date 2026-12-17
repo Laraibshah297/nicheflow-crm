@@ -111,6 +111,8 @@ not a certified EHR/EMR — clinical notes belong in the practice's clinical sys
 - As an admin, I rename terminology ("Patients" → "Clients").
 - As an admin, I invite users with a role.
 - As an admin, I add a webhook URL, pick events, copy the signing secret, and send a test payload.
+- As an admin, I connect my Stripe and/or PayPal account so clients can pay invoices online.
+- As an owner, I pay for my plan (1 or 12 months) by card or PayPal.
 
 ## 8. Core modules
 
@@ -122,7 +124,7 @@ not a certified EHR/EMR — clinical notes belong in the practice's clinical sys
 | Deals / Jobs              | Multi-pipeline Kanban + list, optimistic DnD, filters       | Weighted forecasting, SLA timers per stage           |
 | Bookings                  | Create/list/calendar (week), resource (chair/bay) label; public booking page (services, hours, client cancel link); client email reminders with confirm/cancel and .ics (SMS/WhatsApp via the `appointment.reminder_due` webhook) | 2-way Google Calendar sync, deposits, built-in SMS |
 | Activities & tasks        | Notes, calls, emails (logged), stage changes, tasks         | Email inbox sync, call recording                     |
-| Quotes & invoices         | Simple line items, status, mark paid (`invoice.paid`), email to client + public share link; clients accept/decline quotes on that link | Online payments (provider-agnostic), PDF templates, tax rules, e-signature |
+| Quotes & invoices         | Simple line items, status, mark paid (`invoice.paid`), email to client + public share link; clients accept/decline quotes on that link; clients pay online by card (Stripe) or PayPal with the workspace's own account | Partial payments, PDF templates, tax rules, e-signature |
 | Dashboard                 | Niche KPIs, pipeline chart, trend, my tasks                 | Custom report builder                                |
 | Automations               | Outbound webhooks (HMAC), test payload, delivery log, retry | Native rule builder (if X then Y), WhatsApp templates|
 | Notifications             | In-app bell + per-member email for assignments and due tasks; daily/weekly digest emails | Push, Slack                                          |

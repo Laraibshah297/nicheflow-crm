@@ -105,7 +105,7 @@ export default function TermsPage() {
               <li>The Free plan is free, within the limits shown on our <Link href="/pricing">pricing page</Link>.</li>
               <li>New workspaces get {TRIAL_DAYS} days of the Pro plan. When the trial ends the workspace moves to Free unless you upgrade.</li>
               <li>
-                Paid plans are billed per workspace, monthly or yearly in advance, by invoice. Invoices are due within 14 days.
+                Paid plans are billed per workspace, monthly or yearly in advance: online by card or PayPal where offered, or by invoice. Invoices are due within 14 days. Online payments don&apos;t renew automatically; each one buys the period shown when you pay.
                 Prices exclude taxes, which you pay where they apply.
               </li>
               <li>If an invoice is unpaid 14 days after its due date we may move the workspace to Free. We will warn you first and never delete data for late payment.</li>

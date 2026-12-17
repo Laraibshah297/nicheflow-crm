@@ -102,7 +102,7 @@ export const invoiceRepository = {
   findByShareHash(hash: string) {
     return prisma.invoice.findFirst({
       where: { shareTokenHash: hash, tenant: { deletedAt: null }, entity: { deletedAt: null } },
-      include: { ...include, tenant: { select: { id: true, name: true, slug: true, nicheKey: true, timezone: true, terminology: true } } },
+      include: { ...include, tenant: { select: { id: true, name: true, slug: true, nicheKey: true, timezone: true, terminology: true, paymentConfig: true } } },
     });
   },
 

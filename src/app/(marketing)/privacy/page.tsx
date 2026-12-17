@@ -57,6 +57,7 @@ export default function PrivacyPage() {
               <li><strong>Booking page submissions:</strong> the name, email, phone and note a client enters when booking, and their choice of service and time.</li>
               <li><strong>Usage and security data:</strong> an audit trail of changes in a workspace, sign-in attempts, and IP addresses used for rate limiting and abuse prevention.</li>
               <li><strong>Emails we send for you:</strong> invitations, password resets, notifications, booking confirmations and reminders, invoices and quotes.</li>
+              <li><strong>Online payments:</strong> when a plan or an invoice is paid by card or PayPal, the payment details are entered on Stripe&apos;s or PayPal&apos;s own page, never on ours. We keep only the amount, currency, status, the provider&apos;s payment reference and the payer&apos;s email as the provider reports it.</li>
               <li><strong>Messages you send us</strong> for support or billing.</li>
             </ul>
           ),
@@ -96,7 +97,8 @@ export default function PrivacyPage() {
               <p>We don&apos;t sell or rent personal data. We share it only with:</p>
               <ul>
                 <li><strong>Service providers</strong> that run parts of NicheFlow for us under contracts that require confidentiality and security: our hosting and database provider, and our email delivery provider. We will give you the current list on request at {mail} and tell customers before adding a new one.</li>
-                <li><strong>Systems you connect:</strong> if a workspace sets up webhooks or API keys, the data in those events goes where the workspace sends it.</li>
+                <li><strong>Payment providers:</strong> Stripe and PayPal process plan payments to us as independent controllers under their own privacy policies; we send them the amount, a description and, where we have it, the payer&apos;s email.</li>
+                <li><strong>Systems you connect:</strong> if a workspace sets up webhooks or API keys, the data in those events goes where the workspace sends it. If a workspace connects its own Stripe or PayPal account, invoice payments by its clients go to that account, with the invoice amount, number and the client&apos;s email.</li>
                 <li><strong>Authorities</strong>, when the law requires it. We push back on requests that are not valid and tell the affected customer unless the law forbids it.</li>
                 <li>A buyer or successor if our business is sold, under this same policy.</li>
               </ul>

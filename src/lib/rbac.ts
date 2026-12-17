@@ -25,6 +25,7 @@ export const CAPABILITIES = {
   "settings.webhooks": "ADMIN",
   "settings.api": "ADMIN",
   "settings.automations": "ADMIN",
+  "settings.payments": "ADMIN",
   "members.manage": "ADMIN",
   "workspace.billing": "OWNER",
   "workspace.delete": "OWNER",

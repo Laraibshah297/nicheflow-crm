@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { PricingCards } from "@/components/marketing/pricing-cards";
 import { formatPrice, planList, PRICE_CURRENCY, TRIAL_DAYS, type Plan } from "@/config/plans";
 import { siteConfig } from "@/config/site";
+import { PaymentService } from "@/server/services/payment.service";
 
 export const metadata: Metadata = {
   title: "Pricing",
@@ -43,10 +44,14 @@ const ROWS: { group: string; rows: Row[] }[] = [
   },
 ];
 
-const FAQ = [
+const faq = (online: boolean) => [
   { q: "What happens after the trial?", a: `New workspaces get Pro for ${TRIAL_DAYS} days. If you don't upgrade, the workspace moves to Free: nothing is deleted, but Pro features pause and you can't add more than the Free limits allow.` },
-  { q: "How do I upgrade?", a: "Email us from the address you signed up with, saying which workspace and plan you want. We send an invoice; once it's paid, your plan is switched on the same day." },
-  { q: "How can I pay?", a: "By bank transfer or card, against our invoice. You can pay monthly or for a year in advance." },
+  online
+    ? { q: "How do I upgrade?", a: "Open Settings → Plan & usage in your workspace, pick a plan and pay. The plan switches on as soon as the payment goes through." }
+    : { q: "How do I upgrade?", a: "Email us from the address you signed up with, saying which workspace and plan you want. We send an invoice; once it's paid, your plan is switched on the same day." },
+  online
+    ? { q: "How can I pay?", a: "By card or PayPal, for a month or a year at a time (a year costs 10 months). Nothing renews automatically: we email you before the period ends. Prefer an invoice and bank transfer? Write to us." }
+    : { q: "How can I pay?", a: "By bank transfer or card, against our invoice. You can pay monthly or for a year in advance." },
   { q: "Is it per user?", a: "No. Prices are per workspace per month, with the team size shown for each plan." },
   { q: "What if I go over a limit?", a: "Nothing breaks and nothing is deleted. You just can't add more members, records or bookings until you upgrade or tidy up. The Usage page in Settings shows where you stand." },
   { q: "Can I cancel?", a: "Yes, any time. You keep the plan until the end of the paid period, then move to Free. You can export everything first." },
@@ -125,7 +130,7 @@ export default function PricingPage() {
           Billing questions
         </h2>
         <dl className="divide-y divide-border border-y border-border">
-          {FAQ.map((f) => (
+          {faq(PaymentService.platformProviders().length > 0).map((f) => (
             <div key={f.q} className="py-5">
               <dt className="font-medium">{f.q}</dt>
               <dd className="mt-2 text-sm leading-relaxed text-muted-foreground">{f.a}</dd>

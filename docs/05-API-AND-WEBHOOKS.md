@@ -276,7 +276,7 @@ Not in v1 yet: DELETE endpoints, `/entities/lookup`, `/config` field definitions
 | `appointment.cancelled` | status → CANCELLED, or booking deleted (`reason: "deleted"`), or the client cancelled from the manage link (`reason: "client_cancelled"`, `note`, `source: "booking_page"`) | same as above |
 | `appointment.reminder_due` | cron, once per booking, when its client reminder is due (Settings → Booking page → Client reminders); sent whether or not the record has an email | `booking`, `entity`, `deal`, `assignee`, `reminder: { hoursBefore, emailed, manageUrl }` — webhooks only, not automations |
 | `task.due` | once per due date (re-armed when it changes): timed tasks 1 h before, all-day tasks at 09:00 workspace time; every-minute cron; webhooks only (no automations) | `task` (`dueAt`, `allDay`, …), `assignee`, `entity`, `deal` |
-| `invoice.paid` | invoice SENT/OVERDUE → PAID | `invoice` (decimal-string amounts, `lineItems`), `entity`, `deal` |
+| `invoice.paid` | invoice SENT/OVERDUE → PAID, by staff or paid online by the client | `invoice` (decimal-string amounts, `lineItems`), `entity`, `deal`; online payments add `payment: { id, provider: "stripe"\|"paypal", reference, source: "online" }` |
 | `quote.accepted` / `quote.declined` | a quote is accepted/declined by the client on its share page or by staff | `invoice`, `entity` (incl. `ownerId`), `deal`, `response`: `{ source: "client", name, note, at }` or `{ source: "staff" }` |
 | `date_field.due` (+ niche aliases `recall.due`, `service.due`, `follow_up.due`, `deadline.approaching`) | automation `date_field_due` fires | `entity` or `deal`, `field`, `dueDate` |
 

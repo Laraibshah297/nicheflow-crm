@@ -89,6 +89,25 @@ enum InvoiceStatus {
   OVERDUE
 }
 
+enum PaymentProvider {
+  STRIPE
+  PAYPAL
+}
+
+enum PaymentPurpose {
+  /// A workspace pays the platform for a plan period
+  PLAN
+  /// A workspace's client pays one of its invoices (to the workspace's own Stripe/PayPal)
+  INVOICE
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+}
+
 enum EmailStatus {
   PENDING
   SENT
@@ -238,6 +257,9 @@ model Tenant {
   planNote        String?
   /// Claim key for plan emails ("ending:<date>" / "ended:<date>"), so each goes once.
   planNoticeKey   String?
+  /// The workspace's own Stripe / PayPal keys for invoice payments (docs/02 §6m). Secrets are
+  /// AES-256-GCM encrypted; never exported or sent to the browser.
+  paymentConfig   Json?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
   deletedAt       DateTime?
@@ -263,6 +285,7 @@ model Tenant {
   auditLogs         AuditLog[]
   emails            EmailMessage[]
   notifications     Notification[]
+  payments          Payment[]
 
   @@index([planUntil])
   @@map("tenants")
@@ -673,6 +696,7 @@ model Invoice {
   tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   entity         Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
   deal           Deal?         @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  payments       Payment[]
 
   @@unique([tenantId, kind, number])
   @@index([tenantId, status, issuedAt])
@@ -802,4 +826,42 @@ model RateLimitBucket {
 
   @@index([windowStart])
   @@map("rate_limit_buckets")
+}
+
+/// Online payments through Stripe Checkout or PayPal Orders (docs/02 §6m): plan periods paid to the
+/// platform, and invoices paid by a workspace's clients to the workspace's own account.
+model Payment {
+  id            String          @id @default(cuid())
+  tenantId      String
+  purpose       PaymentPurpose
+  provider      PaymentProvider
+  /// Stripe Checkout Session id / PayPal order id, set once the checkout exists
+  providerRef   String?
+  status        PaymentStatus   @default(PENDING)
+  amount        Decimal         @db.Decimal(14, 2)
+  /// ISO-4217
+  currency      String
+  /// INVOICE payments
+  invoiceId     String?
+  /// PLAN payments: plan key and months bought
+  plan          String?
+  months        Int?
+  /// Who started a plan payment
+  membershipId  String?
+  /// Stripe PaymentIntent / PayPal capture id (for refunds in the provider's dashboard)
+  captureRef    String?
+  payerEmail    String?
+  /// Why it failed, or why a paid payment wasn't applied (amount changed, invoice already paid)
+  note          String?
+  paidAt        DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  tenant        Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice       Invoice?        @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@unique([provider, providerRef])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, invoiceId])
+  @@index([status, createdAt])
+  @@map("payments")
 }

@@ -23,6 +23,7 @@ import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import { nicheList } from "@/config/niches";
 import { TRIAL_DAYS } from "@/config/plans";
 import { siteConfig } from "@/config/site";
+import { PaymentService } from "@/server/services/payment.service";
 
 export const metadata: Metadata = {
   title: { absolute: "NicheFlow CRM: the CRM that speaks your industry's language" },
@@ -58,12 +59,14 @@ const TRUST = [
   "Deleted records sit in a Trash for 30 days before they're gone",
 ];
 
-const FAQ = [
+const faq = (online: boolean) => [
   { q: "Is there a free plan?", a: `Yes. The Free plan is free for as long as you like, for up to 2 people and 500 records. New workspaces also get ${TRIAL_DAYS} days of Pro to try reminders, the API and webhooks.` },
   { q: "Can I change the words and stages?", a: "Everything. The industry setup is a starting point: rename things, add fields and stages, or build a setup from scratch with the custom niche builder." },
   { q: "Can clients book online?", a: "Yes. Each workspace gets a public booking page with your services, opening hours and notice period. It checks chairs, rooms and staff for clashes, emails the client a link to confirm or cancel, and can be embedded on your site." },
   { q: "Is it a medical records system?", a: "No. NicheFlow manages relationships, appointments and billing. It is not a certified electronic health record, so keep clinical notes in your clinical system." },
-  { q: "How do I pay?", a: "Paid plans are billed monthly per workspace. Contact us to upgrade and we'll send an invoice; you can pay by bank transfer or card." },
+  online
+    ? { q: "How do I pay?", a: "Paid plans are per workspace. Upgrade in Settings → Plan & usage and pay by card or PayPal for a month or a year; or ask us for an invoice." }
+    : { q: "How do I pay?", a: "Paid plans are billed monthly per workspace. Contact us to upgrade and we'll send an invoice; you can pay by bank transfer or card." },
   { q: "Can I leave and take my data?", a: "Yes. Owners can download a full export at any time, and deleting a workspace removes its data after 30 days." },
 ];
 
@@ -252,7 +255,7 @@ export default function HomePage() {
             Questions
           </h2>
           <div className="divide-y divide-border border-y border-border">
-            {FAQ.map((f) => (
+            {faq(PaymentService.platformProviders().length > 0).map((f) => (
               <details key={f.q} className="group py-4">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium [&::-webkit-details-marker]:hidden">
                   {f.q}

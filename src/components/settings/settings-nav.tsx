@@ -13,6 +13,7 @@ export const SETTINGS_TABS = [
   { href: "/webhooks", label: "Webhooks" },
   { href: "/automations", label: "Automations" },
   { href: "/booking-page", label: "Booking page" },
+  { href: "/payments", label: "Payments" },
   { href: "/api", label: "API" },
   { href: "/plan", label: "Plan & usage" },
 ] as const;
