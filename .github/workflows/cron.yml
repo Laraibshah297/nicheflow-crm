@@ -1,0 +1,25 @@
+name: cron
+
+# Vercel Hobby runs crons at most once a day, so the frequent jobs are called from here.
+# Set the repository secrets APP_URL (e.g. https://nicheflow-crm.vercel.app) and CRON_SECRET.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: Webhooks, email, reminders and task due
+        if: env.APP_URL != '' && env.CRON_SECRET != ''
+        run: |
+          curl -fsS -m 60 -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/webhooks"
+      - name: Digests (claimed once per member and period, so running often is safe)
+        if: env.APP_URL != '' && env.CRON_SECRET != ''
+        run: |
+          curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/digests"

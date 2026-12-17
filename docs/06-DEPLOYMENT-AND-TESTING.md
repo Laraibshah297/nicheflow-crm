@@ -93,13 +93,14 @@ working while they run.
 **Option B: Vercel + managed Postgres (Neon, Supabase, RDS)**
 1. Set the environment variables from §1 in the project. Use the provider's pooled URL for
    `DATABASE_URL` (Neon: `-pooler` host; Supabase: port 6543 with `?pgbouncer=true&connection_limit=1`).
-2. Build command: `prisma migrate deploy && next build` (migrations need the direct, unpooled URL:
-   run them from CI or set it for the build step).
-3. `vercel.json` already declares the crons: `* * * * *` → `/api/cron/webhooks`,
-   `*/15 * * * *` → `/api/cron/digests`, `17 3 * * *` → `/api/cron/daily`. Every-minute crons
-   need a paid Vercel plan; on Hobby, call `/api/cron/webhooks` from an external scheduler
-   (cron-job.org, GitHub Actions, Upstash QStash) with `Authorization: Bearer $CRON_SECRET`.
-   Vercel sends that header itself when `CRON_SECRET` is set. `TRUSTED_PROXY_HOPS=1` is right for Vercel.
+2. Build: Vercel runs the `vercel-build` script, which applies migrations on production builds
+   only, using `DATABASE_URL_UNPOOLED` when set (the Neon integration sets it), then `next build`.
+3. `vercel.json` declares only the daily cron (`17 3 * * *` → `/api/cron/daily`), which every
+   Vercel plan allows. `/api/cron/webhooks` (every minute) and `/api/cron/digests` (every 15 min)
+   are called by `.github/workflows/cron.yml` every 5 minutes once the repository secrets
+   `APP_URL` and `CRON_SECRET` are set (GitHub may delay scheduled runs). On a paid Vercel plan
+   you can add them back to `vercel.json` instead.
+   Vercel sends `Authorization: Bearer $CRON_SECRET` to its own cron itself when `CRON_SECRET` is set. `TRUSTED_PROXY_HOPS=1` is right for Vercel.
 
 **What the crons do.** `/api/cron/webhooks` queues `task.due` and client booking reminders,
 then dispatches webhooks and email; `task.due` only fires on time if it really runs every

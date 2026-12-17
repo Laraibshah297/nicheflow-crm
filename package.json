@@ -16,7 +16,8 @@
     "db:reset": "prisma migrate reset --force",
     "db:studio": "prisma studio",
     "postinstall": "prisma generate",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "vercel-build": "if [ \"$VERCEL_ENV\" = production ]; then DATABASE_URL=${DATABASE_URL_UNPOOLED:-$DATABASE_URL} prisma migrate deploy; fi && next build"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.3",
