@@ -14,7 +14,7 @@ export function toActionError(e: unknown): Extract<ActionResult<never>, { ok: fa
     return { ok: false, code: "CONFLICT", error: `That ${target} is already taken.`, fieldErrors: { [target]: ["Already taken"] } };
   }
   if (e && typeof e === "object" && "code" in e && typeof e.code === "string" && e instanceof Error) {
-    if (["FORBIDDEN", "UNAUTHENTICATED", "CONFLICT", "NOT_FOUND", "VALIDATION"].includes(e.code)) {
+    if (["FORBIDDEN", "UNAUTHENTICATED", "CONFLICT", "NOT_FOUND", "VALIDATION", "RATE_LIMITED"].includes(e.code)) {
       return { ok: false, code: e.code as "FORBIDDEN", error: e.message };
     }
   }

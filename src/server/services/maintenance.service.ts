@@ -1,3 +1,4 @@
+import { accountRepository } from "@/server/repositories/account.repository";
 import { passwordResetRepository } from "@/server/repositories/password-reset.repository";
 import { emailRepository } from "@/server/repositories/email.repository";
 import { rateLimitRepository } from "@/server/repositories/rate-limit.repository";
@@ -10,12 +11,13 @@ export const EMAIL_RETENTION_DAYS = 30;
 export const MaintenanceService = {
   async prune(now = new Date()) {
     const day = 86_400_000;
-    const [emails, notifications, rateLimits, resetTokens] = await Promise.all([
+    const [emails, notifications, rateLimits, resetTokens, verifyTokens] = await Promise.all([
       emailRepository.purge(new Date(now.getTime() - EMAIL_RETENTION_DAYS * day)).then((r) => r.count),
       NotificationService.purgeOld(now),
       rateLimitRepository.purge(new Date(now.getTime() - day)).then((r) => r.count),
       passwordResetRepository.purge(new Date(now.getTime() - day)).then((r) => r.count),
+      accountRepository.purgeVerifications(new Date(now.getTime() - day)).then((r) => r.count),
     ]);
-    return { emails, notifications, rateLimits, resetTokens };
+    return { emails, notifications, rateLimits, resetTokens, verifyTokens };
   },
 };

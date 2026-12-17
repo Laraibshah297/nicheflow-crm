@@ -40,7 +40,9 @@ Conventions: `id` = `cuid()` text; `createdAt`/`updatedAt` on everything; tables
 ### Identity & tenancy
 | Model             | Key columns                                                                                       | Notes |
 | ----------------- | ------------------------------------------------------------------------------------------------- | ----- |
-| `User`            | email (unique), name, passwordHash?, image, emailVerified, sessionVersion Int (default 0; stamped into the JWT, bumped on password reset so other sessions end) | Global, not tenant-scoped |
+| `User`            | email (unique), name, passwordHash?, image, emailVerified, sessionVersion Int (default 0; stamped into the JWT, bumped on password reset/change and "sign out everywhere"), totpSecretEnc? (AES-GCM; set while setting up and while on), totpEnabledAt?, totpLastStep? (last accepted 30 s step, no replays) | Global, not tenant-scoped |
+| `RecoveryCode` | userId (cascade), codeHash (SHA-256 of the normalised code), usedAt?, createdAt — unique(userId, codeHash) | Global. 10 per user, replaced as a set, consumed once |
+| `EmailVerificationToken` | userId (cascade), tokenHash (unique), expiresAt (48 h), usedAt?, createdAt — index(userId), index(expiresAt) | Global. One live link per user; using it sets `User.emailVerified`; purged by the daily cron |
 | `PasswordResetToken` | userId (cascade), tokenHash (unique, SHA-256), expiresAt (60 min), usedAt?, createdAt — index(userId), index(expiresAt) | Global. Issuing a new token deletes the user's unused ones; consumed once (`updateMany … usedAt: null`); purged by the daily cron a day after expiry |
 | `Account` / `Session` / `VerificationToken` | Auth.js adapter tables                                                  | |
 | `Tenant`          | name, slug (unique), nicheKey, nicheVersion, terminology JSONB, customBlueprint JSONB?, currency, timezone, country, settings JSONB (`staffSeesAllRecords`, `bookingResources[]`, `bookingPage` — the public booking page config, see docs/02 §6g; `bookingReminders` — client reminder config, §6h), deletedAt | The "workspace" |
@@ -134,7 +136,7 @@ restored or (ADMIN+) deleted forever; `/api/cron/daily` hard-deletes rows soft-d
 30 days ago. A soft-deleted `Tenant` (owner deleted the workspace) is unreachable at once
 and purged with all its data, via cascades, after the same 30 days. Operational tables are pruned
 by the same cron: `email_messages` after 30 days, read `notifications` after 90 days,
-`rate_limit_buckets` and used/expired `password_reset_tokens` after a day. Unique constraints that must ignore deleted rows use partial indexes (V2).
+`rate_limit_buckets` and used/expired `password_reset_tokens` and `email_verification_tokens` after a day. Unique constraints that must ignore deleted rows use partial indexes (V2).
 
 ## 6. Audit logging
 

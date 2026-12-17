@@ -5,6 +5,7 @@ import { AuthError, CredentialsSignin } from "next-auth";
 import { signIn, signOut } from "@/auth";
 import { clientIp } from "@/lib/client-ip";
 import type { ActionResult } from "@/lib/utils";
+import { AccountService } from "@/server/services/account.service";
 import { AuthService, signInSchema, signUpSchema } from "@/server/services/auth.service";
 import { kickDispatchers } from "./_dispatch";
 import { toActionError } from "./_result";
@@ -26,14 +27,18 @@ function safeRedirect(url: unknown): string {
 
 const TOO_MANY = "Too many failed attempts for this account. Wait 15 minutes, or reset your password.";
 
+type SignInOutcome = "ok" | "invalid" | "rate_limited" | "2fa_required" | "2fa_invalid";
+const KNOWN: SignInOutcome[] = ["rate_limited", "2fa_required", "2fa_invalid"];
+const outcomeOf = (code: string | undefined): SignInOutcome => (KNOWN.find((k) => k === code) ?? "invalid");
+
 /** `signIn(..., { redirect: false })` reports some failures in the returned URL instead of throwing. */
-async function credentialsSignIn(email: string, password: string): Promise<"ok" | "invalid" | "rate_limited"> {
+async function credentialsSignIn(email: string, password: string, code?: string): Promise<SignInOutcome> {
   try {
-    const result: unknown = await signIn("credentials", { email, password, redirect: false });
-    if (typeof result === "string" && /[?&]error=/.test(result)) return /[?&]code=rate_limited/.test(result) ? "rate_limited" : "invalid";
+    const result: unknown = await signIn("credentials", { email, password, ...(code ? { code } : {}), redirect: false });
+    if (typeof result === "string" && /[?&]error=/.test(result)) return outcomeOf(/[?&]code=([\w-]+)/.exec(result)?.[1]);
     return "ok";
   } catch (e) {
-    if (e instanceof CredentialsSignin) return e.code === "rate_limited" ? "rate_limited" : "invalid";
+    if (e instanceof CredentialsSignin) return outcomeOf(e.code);
     throw e;
   }
 }
@@ -44,7 +49,9 @@ export async function signUpAction(input: unknown, callbackUrl?: string): Promis
     if (!(await AuthService.signupAllowed(clientIp(await headers())))) {
       return { ok: false, error: "Too many sign-ups from your network. Try again in an hour." };
     }
-    await AuthService.register(data);
+    const user = await AuthService.register(data);
+    await AccountService.sendVerification(user.id).catch(() => undefined);
+    kickDispatchers();
     if ((await credentialsSignIn(data.email, data.password)) !== "ok") {
       return { ok: false, error: "Account created, but sign-in failed. Please log in." };
     }
@@ -59,8 +66,10 @@ export async function signUpAction(input: unknown, callbackUrl?: string): Promis
 export async function signInAction(input: unknown, callbackUrl?: string): Promise<ActionResult<{ redirectTo: string }>> {
   try {
     const data = signInSchema.parse(input);
-    const outcome = await credentialsSignIn(data.email, data.password);
+    const outcome = await credentialsSignIn(data.email, data.password, data.code);
     if (outcome === "rate_limited") return { ok: false, error: TOO_MANY };
+    if (outcome === "2fa_required") return { ok: false, code: "2FA_REQUIRED", error: "Enter the 6-digit code from your authenticator app." };
+    if (outcome === "2fa_invalid") return { ok: false, code: "2FA_REQUIRED", error: "That code didn't work. Use the newest code from your app, or a recovery code." };
     if (outcome !== "ok") return { ok: false, code: "UNAUTHENTICATED", error: "Incorrect email or password." };
     return { ok: true, data: { redirectTo: safeRedirect(callbackUrl) } };
   } catch (e) {

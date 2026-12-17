@@ -104,20 +104,27 @@ enum DeliveryStatus {
 // ─────────────────────── Identity (global, Auth.js) ───────────────────────
 
 model User {
-  id             String               @id @default(cuid())
-  name           String?
-  email          String               @unique
-  emailVerified  DateTime?
-  image          String?
-  passwordHash   String?
+  id                 String                   @id @default(cuid())
+  name               String?
+  email              String                   @unique
+  emailVerified      DateTime?
+  image              String?
+  passwordHash       String?
   /// Bumped when the password is reset: sessions (JWTs) carrying an older value are rejected
-  sessionVersion Int                  @default(0)
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
-  accounts       Account[]
-  sessions       Session[]
-  memberships    Membership[]
-  passwordResets PasswordResetToken[]
+  sessionVersion     Int                      @default(0)
+  /// TOTP secret, AES-GCM encrypted. Set while setting up (totpEnabledAt null) and while enabled.
+  totpSecretEnc      String?
+  totpEnabledAt      DateTime?
+  /// Last accepted 30-second step: a code can't be used twice.
+  totpLastStep       Int?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  accounts           Account[]
+  sessions           Session[]
+  memberships        Membership[]
+  passwordResets     PasswordResetToken[]
+  recoveryCodes      RecoveryCode[]
+  emailVerifications EmailVerificationToken[]
 
   @@map("users")
 }
@@ -154,6 +161,34 @@ model Session {
 }
 
 /// "Forgot password" links. Global (users are not tenant data). Only the SHA-256 of the token is stored.
+/// Two-factor recovery codes: SHA-256 of each code, single use.
+model RecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@map("recovery_codes")
+}
+
+/// "Confirm your email" links (hash only), 48 hours, single use.
+model EmailVerificationToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("email_verification_tokens")
+}
+
 model PasswordResetToken {
   id        String    @id @default(cuid())
   userId    String

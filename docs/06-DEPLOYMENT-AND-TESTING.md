@@ -202,6 +202,7 @@ before the suite.
 - [ ] Reminders: turn them on, create a booking for tomorrow for a record with your email → the reminder arrives ~24 h before; "I'll be there" confirms it; the .ics opens in Google/Apple Calendar at the right local time
 - [ ] Light and dark mode visually checked on dashboard, board, drawer
 - [ ] Terms and Privacy Policy reviewed by a lawyer for your jurisdiction; `LEGAL_*` and `SUPPORT_EMAIL` set; the policy still matches what the app does (cookies, retention, providers)
+- [ ] Account security: sign up → confirmation email arrives → banner disappears; turn on 2FA with a real authenticator app → sign out → sign in asks for the code; a recovery code works once
 - [ ] Production config: the server starts with no `config:` errors; warnings understood
 - [ ] `/api/health` is `ok` from outside; the uptime monitor alerts when the app is stopped
 - [ ] `curl -I https://app/login` shows the CSP and HSTS headers; `/robots.txt` and `/sitemap.xml` use the real domain

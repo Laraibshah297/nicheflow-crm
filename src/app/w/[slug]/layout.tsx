@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { NicheProvider } from "@/components/providers/niche-provider";
 import { QueryProvider } from "@/components/providers/query-provider";
+import { VerifyEmailBanner } from "@/components/account/verify-email-banner";
 import { Logo } from "@/components/ui/logo";
 import { CommandPalette, SearchTrigger } from "@/components/workspace/command-palette";
 import { NotificationBell } from "@/components/workspace/notification-bell";
@@ -10,15 +11,17 @@ import { UserMenu } from "@/components/workspace/user-menu";
 import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
 import { requireTenant } from "@/server/auth/context";
 import { userRepository } from "@/server/repositories/user.repository";
+import { AccountService } from "@/server/services/account.service";
 import { WorkspaceService } from "@/server/services/workspace.service";
 
 export default async function WorkspaceLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireTenant(slug); // 404 for non-members
-  const [config, workspaces, user] = await Promise.all([
+  const [config, workspaces, user, verified] = await Promise.all([
     WorkspaceService.getConfig(ctx),
     WorkspaceService.listForUser(ctx.userId),
     userRepository.findById(ctx.userId),
+    AccountService.isVerified(ctx.userId),
   ]);
   const current = workspaces.find((w) => w.slug === ctx.slug)!;
 
@@ -62,6 +65,7 @@ export default async function WorkspaceLayout({ children, params }: { children: 
                 </div>
               </details>
             </header>
+            {user && !verified && <VerifyEmailBanner email={user.email} />}
             <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">{children}</main>
             <CommandPalette />
           </div>

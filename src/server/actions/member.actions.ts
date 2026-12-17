@@ -1,5 +1,6 @@
 "use server";
 
+import { assertEmailVerified } from "@/server/services/account.service";
 import { cookies } from "next/headers";
 import { LAST_WORKSPACE_COOKIE } from "@/lib/constants";
 import type { Role } from "@/lib/rbac";
@@ -13,7 +14,10 @@ import { settingsAction } from "./_settings";
 
 /** Returns the raw token once; the client builds `${origin}/invite/${token}`. */
 export async function inviteMemberAction(slug: string, input: InviteInput) {
-  return settingsAction(slug, "members.manage", (ctx) => MemberService.invite(ctx, input));
+  return settingsAction(slug, "members.manage", async (ctx) => {
+    await assertEmailVerified(ctx.userId);
+    return MemberService.invite(ctx, input);
+  });
 }
 
 export async function revokeInvitationAction(slug: string, id: string) {

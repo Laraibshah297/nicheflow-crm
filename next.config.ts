@@ -47,7 +47,7 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Content-Security-Policy", value: csp("*") }],
       },
       // Links with tokens in the path: never send them on as a referrer, never cache.
-      ...["/book/:slug/manage/:path*", "/share/:path*", "/invite/:path*", "/reset-password/:path*"].map((source) => ({
+      ...["/book/:slug/manage/:path*", "/share/:path*", "/invite/:path*", "/reset-password/:path*", "/verify-email/:path*"].map((source) => ({
         source,
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }, { key: "Cache-Control", value: "private, no-store" }],
       })),

@@ -9,6 +9,8 @@ export const signUpSchema = z.object({
 export const signInSchema = z.object({
   email: z.string().trim().toLowerCase().email("Enter a valid email"),
   password: z.string().min(1, "Enter your password").max(128),
+  /** Authenticator or recovery code, only sent on the second step for accounts with 2FA. */
+  code: z.string().trim().max(20).optional(),
 });
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().toLowerCase().email("Enter a valid email"),

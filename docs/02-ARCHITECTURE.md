@@ -490,6 +490,29 @@ The manage page (`/book/:slug/manage/:token`) now also offers "I'll be there"
 notification) and "Add to calendar" (`/book/:slug/manage/:token/calendar.ics`, `src/lib/ics.ts`:
 UTC times, escaped and folded lines, STATUS follows the booking). The drawer shows "Reminder sent".
 
+## 6j. Account security (Phase 16)
+
+`/account` (any signed-in user; `AccountService`, `accountRepository`, user id from the session only):
+
+- **Profile:** name. Email changes go through support (no self-service change yet).
+- **Email verification:** sign-up queues `email.verify` (48 h single-use link → `/verify-email/[token]`);
+  Google sign-in marks the address verified. Until confirmed the workspace shell shows a banner with
+  "Resend"; sending invites (Settings → Members) and emailing invoices/quotes are refused
+  (`assertEmailVerified`, action layer) as an anti-abuse gate. Onboarding invites are still allowed.
+- **Password change:** needs the current password (rate limited per user), bumps `sessionVersion`
+  (every session ends, this one too → `/login?changed=1`), emails `password.changed`.
+- **Two-factor (TOTP, RFC 6238, `src/lib/totp.ts`):** set-up stores an encrypted pending secret and
+  shows a QR code (`qrcode`, PNG data URL) and the key; the first code turns it on and returns 10
+  recovery codes once (hashed). Password sign-in then has a second step: `authorize` throws
+  `2fa_required` after a correct password, and accepts an app code (±1 step, each step once via
+  `totpLastStep`, claimed race-safely) or a recovery code (single use). Wrong codes count as login
+  failures. Turning off needs password + code; new recovery codes need an app code. On/off are emailed.
+  Google sign-in relies on Google's own 2-step verification.
+- **Sign out everywhere:** bumps `sessionVersion`.
+- **Delete account:** password + typing DELETE. Refused while the user is the only owner of a live
+  workspace (listed with links). Otherwise memberships cascade, owned records become unassigned
+  (`SetNull`), an actor-less audit row is written in each workspace, and a goodbye email is queued.
+
 ## 7. Auth
 
 Auth.js v5, JWT strategy (edge-friendly middleware), Prisma adapter for users/accounts.

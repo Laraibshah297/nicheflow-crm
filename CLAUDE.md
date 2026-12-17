@@ -247,7 +247,13 @@ src/
   `/terms`, `/privacy` (`components/marketing/*`). Plans live in `src/config/plans.ts` (one source
   for pricing and limits). Root `generateMetadata` (metadataBase from `appBaseUrl()`), OG image.
   Keep the Privacy Policy in step with what the code does.
-- **Next:** account security (verification, 2FA), plans and limits, booking import.
+- **Phase 16 (done):** Account security at `/account` (`AccountService`, `accountRepository`, docs/02 §6j):
+  name, password change (ends all sessions), email verification (`EmailVerificationToken`,
+  `/verify-email/[token]`, shell banner; invites and invoice emails need it via `assertEmailVerified`),
+  TOTP two-factor (`src/lib/totp.ts`, encrypted secret, replay-safe `totpLastStep`, hashed
+  `RecoveryCode`s; `authorize` throws `2fa_required`/`2fa_invalid`, two-step `LoginForm`),
+  sign out everywhere, delete account (blocked while sole owner).
+- **Next:** plans and limits, booking import.
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`

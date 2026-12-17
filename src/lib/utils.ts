@@ -20,6 +20,6 @@ export type ActionResult<T> =
   | {
       ok: false;
       error: string;
-      code?: "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "VALIDATION" | "CONFLICT";
+      code?: "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "VALIDATION" | "CONFLICT" | "RATE_LIMITED" | "2FA_REQUIRED";
       fieldErrors?: Record<string, string[]>;
     };
