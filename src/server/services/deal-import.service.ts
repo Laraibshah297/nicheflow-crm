@@ -43,7 +43,7 @@ export type DealImportCounts = { created: number; updated: number; ready: number
  * import: the browser sends ≤250-row chunks, first as a dry run, then for real; each real chunk is
  * one transaction with one `import` audit row and no webhooks, automations or notifications.
  *
- * Each row is linked to a record: by email, else phone, else (only when neither is in the file)
+ * Each row is linked to a record: by email, else phone, else (for rows with neither)
  * by an exact, unambiguous name. With `createRecords` a missing record is created (tagged with the
  * batch tag). A row duplicates an existing deal when the same record already has a live deal with
  * the same title in this pipeline.
@@ -77,7 +77,6 @@ export const DealImportService = {
     const customSchema = buildCustomDataSchema(defs);
     const mappedCustom = new Set(mapping.filter((m) => m.startsWith("custom.")).map((m) => m.slice(7)));
     const stageMapped = mapping.includes("stage");
-    const byRecordKey = mapping.some((m) => m === "record_email" || m === "record_phone");
     const tag = input.tag?.trim() || null;
     const stageNames = pipeline.stages.map((s) => s.name).join(", ");
 
@@ -101,7 +100,8 @@ export const DealImportService = {
 
     const emails = [...new Set(prepared.flatMap((p) => (p.email ? [p.email] : [])))];
     const phones = [...new Set(prepared.flatMap((p) => (p.phone ? [p.phone] : [])))];
-    const names = byRecordKey ? [] : [...new Set(prepared.flatMap((p) => (p.name ? [p.name.toLowerCase()] : [])))];
+    // Rows with neither email nor phone are matched by name (even when other rows have them).
+    const names = [...new Set(prepared.flatMap((p) => (p.name && !p.email && !p.phone ? [p.name.toLowerCase()] : [])))];
 
     return withTransaction(
       async (tx) => {

@@ -1,6 +1,9 @@
 import { can } from "@/lib/rbac";
 import { ExportButton } from "@/components/crm/export-button";
+import { Upload } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { BookingDrawer } from "@/components/bookings/booking-drawer";
 import { BookingsToolbar } from "@/components/bookings/bookings-toolbar";
 import { WeekCalendar } from "@/components/bookings/week-calendar";
@@ -56,7 +59,12 @@ export default async function BookingsPage({ params, searchParams }: Props) {
             {active} {active === 1 ? t("booking.singular", { case: "lower" }) : t("booking.plural", { case: "lower" })} this week · times in {ctx.timezone}
           </p>
         </div>
-        {can(ctx.role, "records.export") && <ExportButton slug={ctx.slug} resource="bookings" params={{ from: week.weekStart, to: last }} label="Export week" />}
+        <div className="flex flex-wrap gap-2">
+          {can(ctx.role, "records.import") && (
+            <Button asChild variant="outline"><Link href={`/w/${ctx.slug}/bookings/import`} data-import-link><Upload /> Import</Link></Button>
+          )}
+          {can(ctx.role, "records.export") && <ExportButton slug={ctx.slug} resource="bookings" params={{ from: week.weekStart, to: last }} label="Export week" />}
+        </div>
       </div>
       <BookingsToolbar prevWeek={week.prevWeek} nextWeek={week.nextWeek} label={label} isThisWeek={week.days.includes(week.today)} />
       <WeekCalendar

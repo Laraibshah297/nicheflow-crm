@@ -31,9 +31,17 @@ export const planRepository = {
     return c(db).entity.count({ where: { tenantId, deletedAt: null, isDemo: false } });
   },
 
-  /** Every booking made since `since`, cancelled or deleted ones too (so the allowance can't be recycled). */
-  bookingsSince(db: PlanDb, tenantId: string, since: Date) {
-    return c(db).booking.count({ where: { tenantId, createdAt: { gte: since } } });
+  /**
+   * Every booking made since `since`, cancelled or deleted ones too (so the allowance can't be
+   * recycled). History brought in by a CSV import (source "import", starting before it was
+   * imported) doesn't count.
+   */
+  async bookingsSince(db: PlanDb, tenantId: string, since: Date) {
+    const [row] = await c(db).$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*) AS n FROM bookings
+      WHERE "tenantId" = ${tenantId} AND "createdAt" >= ${since}
+        AND (source IS DISTINCT FROM 'import' OR "startsAt" >= "createdAt")`;
+    return Number(row?.n ?? 0);
   },
 
   // ── Operator (platform admin) ─────────────────────────────────────────────

@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { csvRow, parseCsv } from "@/lib/csv";
+import { BOOKING_RECORD_TARGETS, BOOKING_TARGETS, bookingMappingProblems, bookingTargetLabel, guessBookingMapping, type BookingImportTarget } from "@/lib/booking-import";
 import { DEAL_TARGETS, dealMappingProblems, dealTargetLabel, guessDealMapping, type DealImportTarget, type DealTarget } from "@/lib/deal-import";
 import {
   CORE_LABELS,
@@ -26,7 +27,7 @@ import {
   type ImportTarget,
 } from "@/lib/import";
 import { cn } from "@/lib/utils";
-import { importDealsAction, importEntitiesAction } from "@/server/actions/import.actions";
+import { importBookingsAction, importDealsAction, importEntitiesAction } from "@/server/actions/import.actions";
 
 type Step = "upload" | "map" | "review" | "importing" | "done";
 type Counts = { created: number; updated: number; ready: number; update: number; duplicate: number; error: number; newRecords: number };
@@ -72,23 +73,28 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 type WizardProps =
   | { kind?: "entity"; slug: string; fields: ImportField[] }
-  | { kind: "deal"; slug: string; fields: ImportField[]; pipelines: ImportPipeline[]; initialPipeline: string };
+  | { kind: "deal"; slug: string; fields: ImportField[]; pipelines: ImportPipeline[]; initialPipeline: string }
+  | { kind: "booking"; slug: string; fields: ImportField[]; resources: string[]; timezone: string };
 
 /**
  * CSV import wizard: upload → match columns → review (dry run) → import. `kind="deal"` imports
- * deals into a chosen pipeline, linking each row to a record (docs/02 §6d).
+ * deals into a chosen pipeline, linking each row to a record (docs/02 §6d); `kind="booking"`
+ * imports bookings the same way (docs/02 §6l).
  */
 export function ImportWizard(props: WizardProps) {
   const { slug, fields } = props;
   const isDeal = props.kind === "deal";
+  const isBooking = props.kind === "booking";
+  /** Deals and bookings both link each row to a record, found or created. */
+  const linksRecords = isDeal || isBooking;
   const { t } = useNiche();
   const uid = useId();
   const fileRef = useRef<HTMLInputElement>(null);
-  const noun = isDeal ? "deal" : "entity";
+  const noun = isDeal ? "deal" : isBooking ? "booking" : "entity";
   const plural = t(`${noun}.plural`);
   const lower = t(`${noun}.plural`, { case: "lower" });
   const singularLower = t(`${noun}.singular`, { case: "lower" });
-  const words = { deal: t("deal.singular"), entity: t("entity.singular") };
+  const words = { deal: t("deal.singular"), entity: t("entity.singular"), booking: t("booking.singular") };
   const pipelines = isDeal ? props.pipelines : [];
   const [pipelineKey, setPipelineKey] = useState(isDeal ? props.initialPipeline : "");
   const [createRecords, setCreateRecords] = useState(true);
@@ -110,10 +116,15 @@ export function ImportWizard(props: WizardProps) {
   const [dragging, setDragging] = useState(false);
 
   const problems = useMemo(
-    () => (isDeal ? dealMappingProblems(mapping as DealImportTarget[], fields, { deal: t("deal.singular"), entity: t("entity.singular") }) : mappingProblems(mapping as ImportTarget[], fields)),
-    [mapping, fields, isDeal, t],
+    () =>
+      isDeal
+        ? dealMappingProblems(mapping as DealImportTarget[], fields, { deal: t("deal.singular"), entity: t("entity.singular") })
+        : isBooking
+          ? bookingMappingProblems(mapping as BookingImportTarget[], fields, { booking: t("booking.singular"), entity: t("entity.singular") })
+          : mappingProblems(mapping as ImportTarget[], fields),
+    [mapping, fields, isDeal, isBooking, t],
   );
-  const usesDates = mapping.includes("expected_close") || mapping.some((m) => m.startsWith("custom.") && ["date"].includes(fields.find((f) => `custom.${f.key}` === m)?.type ?? ""));
+  const usesDates = mapping.includes("expected_close") || mapping.includes("date") || mapping.some((m) => m.startsWith("custom.") && ["date"].includes(fields.find((f) => `custom.${f.key}` === m)?.type ?? ""));
 
   async function readFile(file: File) {
     setError(null);
@@ -131,7 +142,9 @@ export function ImportWizard(props: WizardProps) {
     setMapping(
       isDeal
         ? guessDealMapping(hs, fields, { deal: [t("deal.singular"), t("deal.plural")], entity: [t("entity.singular"), t("entity.plural")] })
-        : guessMapping(hs, fields, [t("entity.singular"), t("entity.plural")]),
+        : isBooking
+          ? guessBookingMapping(hs, fields, { booking: [t("booking.singular"), t("booking.plural")], entity: [t("entity.singular"), t("entity.plural")] })
+          : guessMapping(hs, fields, [t("entity.singular"), t("entity.plural")]),
     );
     setReview(null);
     setStep("map");
@@ -146,7 +159,12 @@ export function ImportWizard(props: WizardProps) {
     const results: ImportRowResult[] = [];
     for (const p of parts) {
       const base = { mapping, rows: p.rows, firstRow: p.firstRow, mode, dateFormat, tag, dryRun };
-      const r = await (isDeal ? importDealsAction(slug, { ...base, pipelineKey, createRecords }) : importEntitiesAction(slug, base)).catch(() => ({ ok: false as const, error: "The connection failed. Check your network and try again." }));
+      const r = await (isDeal
+        ? importDealsAction(slug, { ...base, pipelineKey, createRecords })
+        : isBooking
+          ? importBookingsAction(slug, { ...base, createRecords })
+          : importEntitiesAction(slug, base)
+      ).catch(() => ({ ok: false as const, error: "The connection failed. Check your network and try again." }));
       if (!r.ok) {
         setBusy(false);
         if (dryRun) {
@@ -181,7 +199,9 @@ export function ImportWizard(props: WizardProps) {
   function template() {
     const head = isDeal
       ? ["Title", "Value", "Stage", "Expected close", `${words.entity} name`, `${words.entity} email`, `${words.entity} phone`, "Owner"]
-      : ["Name", "Email", "Phone", "Tags"];
+      : isBooking
+        ? ["Date", "Start time", "End time", "Title", `${words.entity} name`, `${words.entity} email`, `${words.entity} phone`, "Status", "With", "Resource", "Notes"]
+        : ["Name", "Email", "Phone", "Tags"];
     download(`${lower.replace(/\s+/g, "-")}-import-template.csv`, csvRow([...head, ...fields.map((f) => f.label)]));
   }
 
@@ -224,7 +244,7 @@ export function ImportWizard(props: WizardProps) {
           <CardHeader>
             <CardTitle>Upload a CSV file</CardTitle>
             <CardDescription>
-              One {singularLower} per row, with a header row.{isDeal && ` Each row names its ${t("entity.singular", { case: "lower" })} by email, phone or name; missing ones can be created.`} Up to {IMPORT_MAX_ROWS.toLocaleString()} rows or {IMPORT_MAX_BYTES / 1_048_576} MB. Exports from Excel, Google Sheets and other CRMs work; so do files exported from NicheFlow.
+              One {singularLower} per row, with a header row.{linksRecords && ` Each row names its ${t("entity.singular", { case: "lower" })} by email, phone or name; missing ones can be created.`}{isBooking && ` Dates and times are read as ${props.timezone} time.`} Up to {IMPORT_MAX_ROWS.toLocaleString()} rows or {IMPORT_MAX_BYTES / 1_048_576} MB. Exports from Excel, Google Sheets and other CRMs work; so do files exported from NicheFlow.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
@@ -272,6 +292,12 @@ export function ImportWizard(props: WizardProps) {
                 )}
               </div>
             )}
+            {isBooking && (
+              <p className="text-sm text-muted-foreground" data-import-booking-hint>
+                Times are read as {props.timezone} time. Without an end time or duration a {singularLower} lasts 30 minutes.
+                {props.resources.length > 0 && ` Resources: ${props.resources.join(", ")}.`} Past {lower} are imported as they were; future ones are checked for double bookings.
+              </p>
+            )}
             <div className="relative overflow-x-auto rounded-lg border">
               <table className="w-full min-w-[36rem] text-sm" data-mapping>
                 <caption className="sr-only">Column mapping</caption>
@@ -307,6 +333,15 @@ export function ImportWizard(props: WizardProps) {
                                 {RECORD_TARGETS.map((c) => <option key={c} value={c}>{dealTargetLabel(c, words)}</option>)}
                               </optgroup>
                             </>
+                          ) : isBooking ? (
+                            <>
+                              <optgroup label={t("booking.singular")}>
+                                {BOOKING_TARGETS.filter((c) => !BOOKING_RECORD_TARGETS.includes(c)).map((c) => <option key={c} value={c}>{bookingTargetLabel(c, words)}</option>)}
+                              </optgroup>
+                              <optgroup label={t("entity.singular")}>
+                                {BOOKING_RECORD_TARGETS.map((c) => <option key={c} value={c}>{bookingTargetLabel(c, words)}</option>)}
+                              </optgroup>
+                            </>
                           ) : (
                             <optgroup label={t("entity.singular")}>
                               {CORE_TARGETS.map((c) => <option key={c} value={c}>{CORE_LABELS[c]}</option>)}
@@ -329,11 +364,13 @@ export function ImportWizard(props: WizardProps) {
               <legend className="mb-1 text-sm font-medium">
                 {isDeal
                   ? `When a row matches an existing ${singularLower} (same ${t("entity.singular", { case: "lower" })} and title in this pipeline)`
-                  : `When a row matches an existing ${singularLower} (same email or phone)`}
+                  : isBooking
+                    ? `When a row matches an existing ${singularLower} (same ${t("entity.singular", { case: "lower" })} and start time)`
+                    : `When a row matches an existing ${singularLower} (same email or phone)`}
               </legend>
               {([
                 ["skip", "Skip it", `Keep the existing ${singularLower} as it is.`],
-                ["update", "Update it", isDeal ? "Set value, stage, close date, owner and custom fields from the file; nothing is cleared." : "Fill in values from the file; tags are added, nothing is cleared."],
+                ["update", "Update it", isDeal ? "Set value, stage, close date, owner and custom fields from the file; nothing is cleared." : isBooking ? "Set title, end, status, who, resource, notes and custom fields from the file; nothing is cleared." : "Fill in values from the file; tags are added, nothing is cleared."],
                 ["create", "Create a new one anyway", "May create duplicates."],
               ] as const).map(([v, l, hint]) => (
                 <label key={v} className="flex items-start gap-2 text-sm">
@@ -343,21 +380,21 @@ export function ImportWizard(props: WizardProps) {
               ))}
             </fieldset>
 
-            {isDeal && (
+            {linksRecords && (
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" checked={createRecords} onChange={(e) => setCreateRecords(e.target.checked)} className="mt-1 accent-[var(--primary)]" data-import-create-records />
                 <span>
                   <span className="font-medium">Create {t("entity.plural", { case: "lower" })} that don&apos;t exist yet</span>{" "}
-                  <span className="text-muted-foreground">— matched by email, then phone; by name only when the file has neither (and the name is unique). Otherwise such rows are skipped.</span>
+                  <span className="text-muted-foreground">— matched by email, then phone; by name when a row has neither (and the name is unique). Otherwise such rows are skipped.</span>
                 </span>
               </label>
             )}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-1.5">
-                <Label htmlFor={`${uid}-tag`}>{isDeal ? `Tag new ${t("entity.plural", { case: "lower" })}` : `Tag imported ${lower}`}</Label>
+                <Label htmlFor={`${uid}-tag`}>{linksRecords ? `Tag new ${t("entity.plural", { case: "lower" })}` : `Tag imported ${lower}`}</Label>
                 <Input id={`${uid}-tag`} value={tag} onChange={(e) => setTag(e.target.value)} maxLength={40} placeholder="Leave empty for no tag" />
-                <p className="text-xs text-muted-foreground">{isDeal ? `Put on ${t("entity.plural", { case: "lower" })} this import creates, so they're easy to find later.` : "Makes this batch easy to find (and to clean up) later."}</p>
+                <p className="text-xs text-muted-foreground">{linksRecords ? `Put on ${t("entity.plural", { case: "lower" })} this import creates, so they're easy to find later.` : "Makes this batch easy to find (and to clean up) later."}</p>
               </div>
               {usesDates && (
                 <div className="grid gap-1.5">
@@ -405,7 +442,7 @@ export function ImportWizard(props: WizardProps) {
                 </div>
               ))}
             </dl>
-            {isDeal && review.counts.newRecords > 0 && (
+            {linksRecords && review.counts.newRecords > 0 && (
               <p className="text-sm text-muted-foreground" data-new-records>
                 {review.counts.newRecords.toLocaleString()} new {review.counts.newRecords === 1 ? t("entity.singular", { case: "lower" }) : t("entity.plural", { case: "lower" })} will be created for rows that don&apos;t match one.
               </p>
@@ -439,13 +476,15 @@ export function ImportWizard(props: WizardProps) {
             </CardTitle>
             <CardDescription role="status" data-import-result>
               {final.counts.created.toLocaleString()} created · {final.counts.updated.toLocaleString()} updated · {(final.counts.duplicate + final.counts.error).toLocaleString()} skipped
-              {isDeal && final.counts.newRecords > 0 && ` · ${final.counts.newRecords.toLocaleString()} new ${final.counts.newRecords === 1 ? t("entity.singular", { case: "lower" }) : t("entity.plural", { case: "lower" })}`}
+              {linksRecords && final.counts.newRecords > 0 && ` · ${final.counts.newRecords.toLocaleString()} new ${final.counts.newRecords === 1 ? t("entity.singular", { case: "lower" }) : t("entity.plural", { case: "lower" })}`}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
             {final.failed && <p role="alert" className="text-sm text-destructive">{final.failed}</p>}
             <div className="flex flex-wrap gap-2">
-              {isDeal ? (
+              {isBooking ? (
+                <Button asChild><Link href={`/w/${slug}/bookings`}>View {plural.toLowerCase()}</Link></Button>
+              ) : isDeal ? (
                 <Button asChild><Link href={`/w/${slug}/pipeline?pipeline=${encodeURIComponent(pipelineKey)}&view=list`}>View {pipeline?.name ?? plural}</Link></Button>
               ) : (
                 <Button asChild><Link href={tag.trim() ? `/w/${slug}/entities?tag=${encodeURIComponent(tag.trim())}` : `/w/${slug}/entities`}>View {tag.trim() ? `imported ${lower}` : plural.toLowerCase()}</Link></Button>

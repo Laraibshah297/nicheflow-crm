@@ -205,6 +205,7 @@ before the suite.
 - [ ] Light and dark mode visually checked on dashboard, board, drawer
 - [ ] Terms and Privacy Policy reviewed by a lawyer for your jurisdiction; `LEGAL_*` and `SUPPORT_EMAIL` set; the policy still matches what the app does (cookies, retention, providers)
 - [ ] Account security: sign up → confirmation email arrives → banner disappears; turn on 2FA with a real authenticator app → sign out → sign in asks for the code; a recovery code works once
+- [ ] Booking import: export appointments from your old system → import with the right date format → spot-check times in the week view (workspace time zone); re-import skips everything
 - [ ] Plans: sign up a test workspace → Settings → Plan & usage shows the 14-day Pro trial; as the operator (`PLATFORM_ADMIN_EMAILS`, 2FA on) set it to Free at `/admin` → webhooks/API/reminder notices appear and a third member invite is refused; set Pro with a paid-until date → they work again
 - [ ] Production config: the server starts with no `config:` errors; warnings understood
 - [ ] `/api/health` is `ok` from outside; the uptime monitor alerts when the app is stopped

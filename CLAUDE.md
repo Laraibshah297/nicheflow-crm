@@ -261,7 +261,12 @@ src/
   Settings → Plan & usage; operator console `/admin` (`PLATFORM_ADMIN_EMAILS`, verified, 2FA in
   production, else 404) with audited `plan_change`; `plan.ending`/`plan.ended` emails from the daily
   cron. Tests that move the clock past 14 days must put their tenant on a plan without an end date.
-- **Next:** booking import.
+- **Phase 18 (done):** Booking CSV import (`/w/[slug]/bookings/import`, docs/02 §6l):
+  `ImportWizard kind="booking"`, `src/lib/booking-import.ts` (date/time/duration/status parsing,
+  workspace time zone), `BookingImportService` (records as in the deal import, duplicate = same
+  record + start, double-booking check for future active rows only, `source = "import"`; imported
+  history doesn't use the monthly booking allowance). Record and deal imports now match name-only
+  rows by name even when other rows have an email or phone.
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`

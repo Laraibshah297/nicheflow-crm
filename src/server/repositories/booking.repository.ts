@@ -75,6 +75,21 @@ export const bookingRepository = {
     });
   },
 
+  /** Live bookings of these records starting at one of these instants (import duplicate check). */
+  forEntitiesAt(tx: Tx, tenantId: string, entityIds: string[], starts: Date[]) {
+    if (!entityIds.length || !starts.length) return Promise.resolve([]);
+    return tx.booking.findMany({
+      where: { tenantId, deletedAt: null, entityId: { in: entityIds }, startsAt: { in: starts } },
+      select: { id: true, entityId: true, startsAt: true, customData: true },
+      orderBy: { createdAt: "asc" },
+    });
+  },
+
+  /** Bulk insert without the include (imports). */
+  async createPlain(tx: Tx, tenantId: string, data: Omit<Prisma.BookingUncheckedCreateInput, "tenantId">) {
+    return tx.booking.create({ data: { ...data, tenantId }, select: { id: true } });
+  },
+
   create(tx: Tx, tenantId: string, data: Omit<Prisma.BookingUncheckedCreateInput, "tenantId">) {
     return tx.booking.create({ data: { ...data, tenantId }, include });
   },

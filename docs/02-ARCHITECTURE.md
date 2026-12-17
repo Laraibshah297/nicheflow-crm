@@ -381,7 +381,7 @@ Imports do not fire webhooks, automations or notifications (a bulk load would fl
 `importDealsAction` → `DealImportService`. The user picks the pipeline; columns map to title,
 value, stage (name or key; empty → first stage; won/lost stages set status and `closedAt`), owner,
 expected close date, DEAL custom fields and the record (`record_name/email/phone`). A row's record
-is found by email, else phone, else — only when the file has neither — by an exact name that
+is found by email, else phone, else — for rows with neither — by an exact name that
 matches exactly one record. Missing records are created (`source = "import"`, batch tag) unless
 "Create records" is off; rows for the same new record share it. Duplicates = the same record
 already has a live deal with the same title in that pipeline (or an earlier row in the file):
@@ -550,6 +550,32 @@ deleted or hidden because of a plan; only *adding* is limited and paid features 
 - **Emails** (`PlanService.runNotices`, from `/api/cron/daily`): owners get `plan.ending` 3 days
   before `planUntil` and `plan.ended` after it (within 7 days), once per end date (claimed through
   `Tenant.planNoticeKey`, reset whenever the operator changes the plan).
+
+## 6l. Booking import (Phase 18)
+
+`/w/:slug/bookings/import` (`records.import` = MANAGER+; "Import" on the Bookings page) uses the
+same `ImportWizard` (`kind="booking"`), chunking and dry run: `importBookingsAction` →
+`BookingImportService`, pure parsing in `src/lib/booking-import.ts`.
+
+- **Columns:** date (alone, or with a time: `2027-01-31 14:30`, ISO), start time (`14:30`,
+  `2:30 pm`, `1430`), end time *or* duration (`45`, `1h30`, `1.5 h`; default 30 min, 5 min–24 h),
+  title (default: the workspace's word for a booking), status (scheduled/booked, confirmed,
+  completed/attended, cancelled, no-show/DNA), with (member email), resource (must be one of the
+  workspace's resources when it has a list), notes, BOOKING custom fields, and the record
+  (`record_name/email/phone`). Dates follow the chosen format (ymd/dmy/mdy); **all times are
+  wall-clock in the workspace time zone** (an offset in the file is ignored).
+- **Records:** found and created exactly like the deal import (email → phone → unique name for
+  rows with neither; created ones get `source = "import"` and the batch tag, owner = the row's
+  member or the importer).
+- **Duplicates:** same record and same start instant (existing live booking or earlier row):
+  skip, update (title, end, status, member, resource, notes, custom fields; nothing cleared) or create.
+- **Double bookings:** checked (member or resource, active statuses) only for future, active rows.
+  Past rows are history and imported as they were. Rows without a member stay unassigned.
+- **Plan:** created records use the records allowance; future bookings use the monthly booking
+  allowance. Imported history (`source = "import"` and starting before it was created) is not
+  counted in `bookingsSince`.
+- One `import` audit row per real chunk; no events, activities, notifications or client emails.
+  Imported future bookings do get client reminders when reminders are on.
 
 ## 7. Auth
 
