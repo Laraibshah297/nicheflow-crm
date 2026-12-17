@@ -26,7 +26,7 @@ export const bookingCoreSchema = z.object({
   notes: z.string().trim().max(2000).optional().or(z.literal("")),
 });
 
-export const bookingInputSchema = bookingCoreSchema.extend({ customData: z.record(z.unknown()).default({}) });
+export const bookingInputSchema = bookingCoreSchema.extend({ customData: z.record(z.string(), z.unknown()).default({}) });
 export type BookingInput = z.input<typeof bookingInputSchema>;
 
 export function buildBookingFormSchema(defs: FieldDefinitionLike[]) {

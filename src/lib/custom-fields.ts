@@ -48,9 +48,9 @@ export function fieldValueSchema(def: FieldDefinitionLike): z.ZodTypeAny {
       return s;
     }
     case "number":
-      return numeric(z.coerce.number({ invalid_type_error: `${label} must be a number` }));
+      return numeric(z.coerce.number({ error: `${label} must be a number` }));
     case "currency":
-      return numeric(z.coerce.number({ invalid_type_error: `${label} must be an amount` })).transform(
+      return numeric(z.coerce.number({ error: `${label} must be an amount` })).transform(
         (n) => Math.round(n * 100) / 100,
       );
     case "date":

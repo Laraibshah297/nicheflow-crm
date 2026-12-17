@@ -1,0 +1,63 @@
+# Single-server production stack (docs/06 §Self-hosting). Put a TLS proxy (Caddy, nginx, a cloud
+# load balancer) in front of port 3000 and set AUTH_URL to its https address.
+#   cp .env.production.example .env.production   # fill in every value
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nicheflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-nicheflow}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nicheflow}"]
+      interval: 5s
+      retries: 20
+
+  migrate:
+    build: { context: ., target: migrate }
+    env_file: .env.production
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-nicheflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nicheflow}
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  app:
+    build: { context: ., target: runner, args: { APP_VERSION: "${APP_VERSION:-dev}" } }
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-nicheflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nicheflow}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  # Calls the scheduled jobs (reminders, webhooks, email, digests, daily housekeeping).
+  # On Vercel use vercel.json crons instead and drop this service.
+  cron:
+    image: curlimages/curl:8.11.1
+    restart: unless-stopped
+    env_file: .env.production
+    depends_on:
+      app: { condition: service_healthy }
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        call() { curl -fsS -m 280 -o /dev/null -H "Authorization: Bearer $$CRON_SECRET" "http://app:3000/api/cron/$$1" || echo "cron $$1 failed"; }
+        i=0
+        while true; do
+          call webhooks
+          [ $$((i % 15)) -eq 0 ] && call digests
+          [ $$((i % 1440)) -eq 0 ] && call daily
+          i=$$((i + 1))
+          sleep 60
+        done
+
+volumes:
+  pgdata:

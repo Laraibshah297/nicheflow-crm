@@ -7,7 +7,7 @@ export const SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/;
 export const createWorkspaceSchema = z.object({
   name: z.string().trim().min(2, "At least 2 characters").max(80),
   slug: z.string().trim().regex(SLUG_REGEX, "3–48 chars: lowercase letters, numbers and dashes").optional(),
-  nicheKey: z.enum(NICHE_KEYS, { errorMap: () => ({ message: "Pick an industry" }) }),
+  nicheKey: z.enum(NICHE_KEYS, { error: "Pick an industry" }),
   /** Only for nicheKey = "custom" from the Custom Niche Builder; validated by BlueprintService */
   customBlueprint: z.unknown().optional(),
   currency: z.string().length(3).toUpperCase().optional(),

@@ -4,13 +4,13 @@ import { isIsoDate } from "@/lib/time";
 const decimals = (max: number) => (n: number) => Math.abs(Math.round(n * 10 ** max) - n * 10 ** max) < 1e-6;
 
 /** Accepts a number or a numeric string (form inputs); "" is "missing", not 0. */
-const numeric = <T extends z.ZodTypeAny>(missing: string, inner: T) =>
+const numeric = <T extends z.ZodType<number, string | number>>(missing: string, inner: T) =>
   z.union([z.number(), z.string().trim().min(1, missing)]).pipe(inner);
 
 export const lineItemSchema = z.object({
   description: z.string().trim().min(1, "Describe the item").max(300),
-  quantity: numeric("Enter a quantity", z.coerce.number({ invalid_type_error: "Enter a quantity" }).gt(0, "Must be more than 0").max(1_000_000).refine(decimals(3), "At most 3 decimals")),
-  unitPrice: numeric("Enter a price", z.coerce.number({ invalid_type_error: "Enter a price" }).min(0, "Can't be negative").max(1_000_000_000).refine(decimals(2), "At most 2 decimals")),
+  quantity: numeric("Enter a quantity", z.coerce.number<string | number>({ error: "Enter a quantity" }).gt(0, "Must be more than 0").max(1_000_000).refine(decimals(3), "At most 3 decimals")),
+  unitPrice: numeric("Enter a price", z.coerce.number<string | number>({ error: "Enter a price" }).min(0, "Can't be negative").max(1_000_000_000).refine(decimals(2), "At most 2 decimals")),
 });
 
 const optionalId = z.union([z.string().min(1).max(40), z.literal("")]).optional();
@@ -24,7 +24,7 @@ export const invoiceInputSchema = z
     dealId: optionalId,
     issuedAt: isoDate("Pick a date"),
     dueAt: z.union([isoDate("Pick a date"), z.literal("")]).optional(),
-    taxRate: z.union([z.number(), z.string().trim()]).transform((v) => (v === "" ? 0 : v)).pipe(z.coerce.number({ invalid_type_error: "0–100" }).min(0, "0–100").max(100, "0–100").refine(decimals(2), "At most 2 decimals")).default(0),
+    taxRate: z.union([z.number(), z.string().trim()]).transform((v) => (v === "" ? 0 : v)).pipe(z.coerce.number<string | number>({ error: "0–100" }).min(0, "0–100").max(100, "0–100").refine(decimals(2), "At most 2 decimals")).default(0),
     lineItems: z.array(lineItemSchema).min(1, "Add at least one line").max(100, "At most 100 lines"),
     notes: z.string().trim().max(2000).optional().or(z.literal("")),
   })

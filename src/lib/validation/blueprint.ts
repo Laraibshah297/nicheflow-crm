@@ -176,7 +176,7 @@ export const nicheBlueprintSchema = z.object({
         phone: z.string().optional(),
         tags: z.array(z.string()).optional(),
         source: z.string().optional(),
-        customData: z.record(demoValue).optional(),
+        customData: z.record(z.string(), demoValue).optional(),
         deals: z
           .array(
             z.object({
@@ -184,7 +184,7 @@ export const nicheBlueprintSchema = z.object({
               value: z.number().nonnegative(),
               stageKey: z.string(),
               pipelineKey: z.string().optional(),
-              customData: z.record(demoValue).optional(),
+              customData: z.record(z.string(), demoValue).optional(),
               createdDaysAgo: z.number().int().min(0).optional(),
             }),
           )
@@ -197,7 +197,7 @@ export const nicheBlueprintSchema = z.object({
               hour: z.number().int().min(0).max(23),
               durationMinutes: z.number().int().positive(),
               resource: z.string().optional(),
-              customData: z.record(demoValue).optional(),
+              customData: z.record(z.string(), demoValue).optional(),
             }),
           )
           .optional(),

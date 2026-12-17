@@ -4,7 +4,7 @@ import { idSchema } from "./records";
 
 const money = z.preprocess(
   (v) => (v === "" || v === null || v === undefined ? 0 : typeof v === "string" ? Number(v) : v),
-  z.number({ invalid_type_error: "Enter an amount" }).finite("Enter an amount").min(0, "Can't be negative").max(999_999_999_999.99, "Too large"),
+  z.number({ error: "Enter an amount" }).finite("Enter an amount").min(0, "Can't be negative").max(999_999_999_999.99, "Too large"),
 );
 
 /** Core (non-custom) deal columns. customData is validated against the tenant's DEAL field definitions. */
@@ -17,7 +17,7 @@ export const dealCoreSchema = z.object({
   ownerId: idSchema.optional().or(z.literal("")),
 });
 
-export const dealInputSchema = dealCoreSchema.extend({ customData: z.record(z.unknown()).default({}) });
+export const dealInputSchema = dealCoreSchema.extend({ customData: z.record(z.string(), z.unknown()).default({}) });
 export type DealInput = z.input<typeof dealInputSchema>;
 
 export function buildDealFormSchema(defs: FieldDefinitionLike[]) {

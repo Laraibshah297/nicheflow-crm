@@ -17,6 +17,16 @@
 | `EMAIL_FROM` | prod | `NicheFlow <no-reply@yourdomain.com>` — the domain must be verified (SPF/DKIM) with the provider. Shown as `"<Workspace> via NicheFlow"` |
 | `EMAIL_TRANSPORT` | optional | `smtp` or `log`; defaults to `smtp` when `SMTP_URL` is set, else `log` (prints mail to the server log and marks it sent) |
 | `RATE_LIMIT_STORE` | optional | `memory` keeps rate-limit counters in process (single instance / tests); default is Postgres, shared by all instances |
+| `TRUSTED_PROXY_HOPS` | prod | Proxies in front of the app that append to `X-Forwarded-For` (default `1`). The client IP for rate limits is that many entries from the right; `0` = no proxy, forwarding headers ignored |
+| `LOG_LEVEL` | optional | `debug` / `info` (production default) / `warn` / `error`. Production logs are one JSON object per line |
+| `APP_VERSION` | optional | Shown by `/api/health`; the Dockerfile takes it as a build arg |
+| `SKIP_ENV_CHECK` | emergency | `1` lets a production server start despite configuration errors. Don't leave it on |
+
+**Start-up check.** `src/instrumentation.ts` runs `checkEnv` (`src/lib/env.ts`) when a server starts.
+In production, missing or placeholder `DATABASE_URL`, `AUTH_SECRET` (≥ 32 chars), `ENCRYPTION_KEY`
+(32 bytes), `CRON_SECRET`, a public URL, or `EMAIL_TRANSPORT=smtp` without `SMTP_URL` **stop the
+process with exit code 1** and one log line per problem (names only, never values). Weak settings
+(no SMTP, short cron secret, private webhooks allowed, non-https URL) are logged as warnings.
 
 `.env.example` in the repo mirrors this table. Never commit `.env`.
 
@@ -58,37 +68,75 @@ A `staff@nicheflow.dev` user is `STAFF` in `smile-dental` and `torque-garage` fo
 
 ## 3. Production deployment
 
-**Option A — Vercel + managed Postgres (Neon / Supabase / RDS)**
-1. Set env vars; `DATABASE_URL` with pooling (`?pgbouncer=true&connection_limit=1`) and
-   `DIRECT_URL` for migrations.
-2. Build command: `prisma migrate deploy && next build`.
-3. Vercel Cron: `* * * * *` → `/api/cron/webhooks` (queues `task.due` and client booking reminders, then dispatches webhooks
-   and email), `0 3 * * *` → `/api/cron/daily` (overdue invoices, date-field automations,
-   idempotency-key purge, 30-day hard delete of soft-deleted workspaces and records, email /
-   notification / rate-limit housekeeping). The `task.due` sweep only fires within the
-   1-minute window if the webhooks cron really runs every minute. Vercel sends
-   `Authorization: Bearer $CRON_SECRET` automatically when `CRON_SECRET` is set. Any other
-   scheduler: `curl -H "Authorization: Bearer $CRON_SECRET" https://app/api/cron/webhooks`.
-   Running the daily route more than once a day is safe (`AutomationRun` idempotency).
-   `*/15 * * * *` → `/api/cron/digests` (daily/weekly digest emails, sent between 07:00 and
-   12:00 workspace time; each period goes once per member, so extra runs are harmless).
+The build uses `output: "standalone"`: `.next/standalone/server.js` plus `.next/static` and
+`public/` is the whole app (no `node_modules` install on the server). Migrations run **before**
+the new version takes traffic and are additive (expand/contract), so the old version keeps
+working while they run.
 
-**Option B — Docker (any VPS / ECS / Fly)**
-Multi-stage `Dockerfile` with `output: "standalone"`; run `prisma migrate deploy` as a release
-step; run the webhook dispatcher as a second process (`node dist/worker.js`) instead of cron.
+**Option A: Docker on one server (VPS, Hetzner, DigitalOcean, Lightsail)**
+1. `cp .env.production.example .env.production` and fill in every value (each secret generated
+   separately). Keep an offline copy of `ENCRYPTION_KEY`: without it, webhook secrets and
+   share/manage links stored encrypted cannot be read.
+2. `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build`. This starts
+   Postgres, runs `migrate` (the Dockerfile's `migrate` target, `prisma migrate deploy`) once, then
+   `app` (non-root, `HEALTHCHECK` on `/api/health`) and `cron`, a curl loop calling
+   `/api/cron/webhooks` every minute, `/digests` every 15 min and `/daily` once a day.
+3. Put a TLS proxy in front of port 3000 (Caddy: `app.yourdomain.com { reverse_proxy localhost:3000 }`
+   gets certificates automatically). Keep `TRUSTED_PROXY_HOPS=1` and do not publish port 3000 to
+   the internet (`APP_PORT=127.0.0.1:3000`).
+4. Upgrades: `git pull && docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build`.
+   Docker Hub rate-limited? Build with `--build-arg NODE_IMAGE=mirror.gcr.io/library/node:22-bookworm-slim`.
+
+**Option B: Vercel + managed Postgres (Neon, Supabase, RDS)**
+1. Set the environment variables from §1 in the project. Use the provider's pooled URL for
+   `DATABASE_URL` (Neon: `-pooler` host; Supabase: port 6543 with `?pgbouncer=true&connection_limit=1`).
+2. Build command: `prisma migrate deploy && next build` (migrations need the direct, unpooled URL:
+   run them from CI or set it for the build step).
+3. `vercel.json` already declares the crons: `* * * * *` → `/api/cron/webhooks`,
+   `*/15 * * * *` → `/api/cron/digests`, `17 3 * * *` → `/api/cron/daily`. Every-minute crons
+   need a paid Vercel plan; on Hobby, call `/api/cron/webhooks` from an external scheduler
+   (cron-job.org, GitHub Actions, Upstash QStash) with `Authorization: Bearer $CRON_SECRET`.
+   Vercel sends that header itself when `CRON_SECRET` is set. `TRUSTED_PROXY_HOPS=1` is right for Vercel.
+
+**What the crons do.** `/api/cron/webhooks` queues `task.due` and client booking reminders,
+then dispatches webhooks and email; `task.due` only fires on time if it really runs every
+minute. `/api/cron/daily`: overdue invoices, date-field automations, idempotency-key purge,
+30-day hard delete of soft-deleted workspaces and records, email / notification / rate-limit
+housekeeping (safe to run more than once a day: `AutomationRun` idempotency). `/api/cron/digests`:
+daily/weekly digests between 07:00 and 12:00 workspace time, once per member per period.
+
+**Health.** `GET /api/health` → `200 {"status":"ok"}`; `"degraded"` when email or webhooks have
+waited more than 10 minutes past their time (the cron is not running); `503 "down"` when the
+database is unreachable. With `Authorization: Bearer $CRON_SECRET` it also returns the queue sizes.
+Point the load balancer and an uptime monitor (UptimeRobot, Better Stack) at it and alert on
+anything but `ok`.
+
+**Security headers** (`next.config.ts`): CSP with no third-party origins (`frame-ancestors 'none'`,
+`object-src 'none'`, `form-action 'self' https://accounts.google.com`), HSTS (2 years), `nosniff`,
+`Referrer-Policy`, `Permissions-Policy`, no `X-Powered-By`. `/book/<slug>` may be framed, so a
+business can embed its booking page with
+`<iframe src="https://app.yourdomain.com/book/<slug>" style="width:100%;height:900px;border:0"></iframe>`.
+Token links (`/book/*/manage`, `/share`, `/invite`, `/reset-password`) send no referrer and are
+`no-store`. `robots.txt` keeps the app, APIs and token links out of search engines.
 
 **Rate limits** (API 600/min per key; login 10 failures per email and 100 per IP per 15 min;
-sign-up 10 per IP per hour) are counted in Postgres (`rate_limit_buckets`), so they hold across
-instances. The client IP comes from the first `X-Forwarded-For` hop — make sure your proxy or
-platform sets it (Vercel does) and that clients cannot reach the app around the proxy.
+sign-up 10 per IP per hour; booking page per IP and per email) are counted in Postgres
+(`rate_limit_buckets`), so they hold across instances. Make sure clients cannot reach the app
+around the proxy, and set `TRUSTED_PROXY_HOPS` to the number of proxies.
 
-**Email:** set `SMTP_URL` and `EMAIL_FROM`. Mail leaves through the outbox (`email_messages`),
-so a provider outage delays mail instead of failing requests; Settings → General lists recent
-messages and their status. Without `SMTP_URL` the app logs mail instead of sending it, and says
-so in Settings.
+**Email:** set `SMTP_URL` and `EMAIL_FROM`, and verify the sending domain with the provider
+(SPF, DKIM, and a DMARC record such as `v=DMARC1; p=none; rua=mailto:you@yourdomain.com`).
+Mail leaves through the outbox (`email_messages`), so a provider outage delays mail instead of
+failing requests; Settings → General lists recent messages and their status.
 
-**Backups:** daily snapshots + PITR (7–30 days). **Monitoring:** Sentry, uptime check on
-`/api/health` (DB ping), alert on `webhook_deliveries` FAILED rate.
+**Logs and errors.** Production logs are JSON lines; every unhandled server error is logged once
+by `onRequestError` (path without query string, route, error, digest). The error page shows the
+digest as a "Reference" so a customer's report can be matched to the log line. Ship stdout to
+any log service (Better Stack, Axiom, Datadog, CloudWatch).
+
+**Backups:** daily `pg_dump` (or the provider's snapshots) plus point-in-time recovery for 7–30
+days, copied off the server. Test a restore before launch:
+`pg_dump -Fc "$DATABASE_URL" > nicheflow.dump` and `pg_restore -d "$RESTORE_URL" --no-owner nicheflow.dump`.
 
 ## 4. Testing strategy
 
@@ -151,4 +199,9 @@ before the suite.
 - [ ] Booking page: book from a phone on mobile data → confirmation email arrives with a working cancel link; the slot disappears; staff get the notification
 - [ ] Reminders: turn them on, create a booking for tomorrow for a record with your email → the reminder arrives ~24 h before; "I'll be there" confirms it; the .ics opens in Google/Apple Calendar at the right local time
 - [ ] Light and dark mode visually checked on dashboard, board, drawer
+- [ ] Production config: the server starts with no `config:` errors; warnings understood
+- [ ] `/api/health` is `ok` from outside; the uptime monitor alerts when the app is stopped
+- [ ] `curl -I https://app/login` shows the CSP and HSTS headers; `/robots.txt` and `/sitemap.xml` use the real domain
+- [ ] A restore from last night's backup works on a scratch database
+- [ ] `npm audit --omit=dev` reports no vulnerabilities
 - [ ] Docs in `/docs` updated for any schema/API/blueprint change

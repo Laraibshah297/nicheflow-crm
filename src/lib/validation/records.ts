@@ -11,7 +11,7 @@ export const entityCoreSchema = z.object({
   tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
 });
 
-export const entityInputSchema = entityCoreSchema.extend({ customData: z.record(z.unknown()).default({}) });
+export const entityInputSchema = entityCoreSchema.extend({ customData: z.record(z.string(), z.unknown()).default({}) });
 export type EntityInput = z.input<typeof entityInputSchema>;
 
 /** Full form schema = core + customData built from the tenant's ENTITY field definitions. */

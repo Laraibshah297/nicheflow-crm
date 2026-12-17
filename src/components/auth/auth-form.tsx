@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { useForm, type DefaultValues, type FieldValues, type Path } from "react-hook-form";
+import { useForm, type DefaultValues, type FieldValues, type Path, type Resolver } from "react-hook-form";
 import type { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
@@ -21,7 +21,7 @@ export function AuthForm<T extends FieldValues>({
   action,
   defaultValues,
 }: {
-  schema: z.ZodType<T, z.ZodTypeDef, T>;
+  schema: z.ZodType<T, T>;
   fields: FieldSpec<T>[];
   submitLabel: string;
   action: (values: T) => Promise<ActionResult<{ redirectTo: string }>>;
@@ -30,7 +30,7 @@ export function AuthForm<T extends FieldValues>({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
-  const form = useForm<T>({ resolver: zodResolver(schema), defaultValues });
+  const form = useForm<T, unknown, T>({ resolver: zodResolver(schema as z.ZodType<T, T>) as Resolver<T, unknown, T>, defaultValues });
   const { errors } = form.formState;
 
   const onSubmit = form.handleSubmit((values) => {

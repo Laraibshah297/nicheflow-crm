@@ -46,7 +46,7 @@ export const DIGEST_LAST_HOUR = 12;
 
 /** A partial update: only the parts sent are changed (see `mergePrefs`). */
 export const notificationPrefsSchema = z.object({
-  email: z.record(z.enum(NOTIFICATION_TYPES), z.boolean()).optional(),
+  email: z.partialRecord(z.enum(NOTIFICATION_TYPES), z.boolean()).optional(),
   digest: z.enum(DIGEST_FREQUENCIES).optional(),
 });
 export type NotificationPrefsInput = z.infer<typeof notificationPrefsSchema>;

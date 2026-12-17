@@ -233,7 +233,16 @@ src/
   and always queues `appointment.reminder_due` (webhooks only; for WhatsApp/SMS via n8n). Moving a
   booking clears the stamp. Manage page: "I'll be there" (SCHEDULED → CONFIRMED,
   `appointment.updated` `source: "client"`) and "Add to calendar" (`calendar.ics`, `src/lib/ics.ts`).
-- **Next:** billing (provider-agnostic: manual payments / plan limits first), 2FA, booking import.
+- **Phase 14 (done):** Production hardening. Zod 4 (`error:` params, `z.record(key, value)`,
+  `z.partialRecord` for enum keys). `next.config.ts`: `output: "standalone"`, CSP + HSTS and
+  friends (`/book/<slug>` may be framed; token pages `no-referrer`/`no-store`). `src/instrumentation.ts`:
+  `checkEnv` (`src/lib/env.ts`) exits a production server on bad config; `onRequestError` logs via
+  `src/lib/log.ts` (JSON lines in production). `/api/health` (`HealthService`: DB ping, stale
+  outbox = degraded). `not-found`, `error`, `global-error`, `robots`, `sitemap`, `icon.svg`.
+  `clientIp` trusts only `TRUSTED_PROXY_HOPS` entries of `X-Forwarded-For`. `Dockerfile`
+  (runner + migrate targets), `docker-compose.prod.yml` (postgres, migrate, app, cron loop),
+  `.env.production.example`, `vercel.json` crons. Runbook in docs/06 §3.
+- **Next:** marketing + legal pages, account security (verification, 2FA), plans and limits, booking import.
 
 UI note: wrap horizontally scrolling content in `relative overflow-x-auto` (absolute `sr-only`
 text escapes a non-positioned scroller and widens the page on phones), and use `grid-cols-1`
